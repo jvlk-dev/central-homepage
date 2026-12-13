@@ -1,5 +1,5 @@
 // Minimal service worker: app-shell caching so The Central opens instantly and offline.
-const CACHE = 'central-v1'
+const CACHE = 'central-v2'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.json', './icon.svg'])))
@@ -20,6 +20,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return // never cache background images / external APIs
+  if (url.pathname.startsWith('/api/')) return // live data: always straight from the server (the app falls back to its own local copy)
 
   // Stale-while-revalidate; navigations fall back to the cached shell when offline.
   event.respondWith(

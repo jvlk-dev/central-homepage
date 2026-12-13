@@ -23,7 +23,8 @@ import { dateKey, periodOf, toHttpUrl, uid } from './lib/time'
 
 export default function App() {
   const now = useNow(1000)
-  const data = useCentralData()
+  const today = dateKey(now)
+  const data = useCentralData(today)
   const [settings, setSettings] = data.settings
   const [blocks, setBlocks] = data.blocks
   const [journal, setJournal] = data.journal
@@ -43,7 +44,6 @@ export default function App() {
   const [installEvent, setInstallEvent] = useState(null)
 
   const period = settings.timeOverride === 'auto' ? periodOf(now) : settings.timeOverride
-  const today = dateKey(now)
 
   /* ---------- helpers ---------- */
   const notify = useCallback(({ title, body }) => {

@@ -1,0 +1,14 @@
+services:
+  homepage:
+    build: .
+    container_name: homepage
+    restart: unless-stopped
+    ports:
+      - "8095:8095"
+    volumes:
+      # CasaOS app data: SQLite database (central.db) and uploaded wallpapers (uploads/).
+      # For a local test, use ./data:/app/data instead.
+      - /DATA/AppData/homepage/data:/app/data
+    # The container runs as root so the bind mount is writable out of the box. To run unprivileged,
+    # chown the host folder to that user first and uncomment:
+    # user: "1000:1000"

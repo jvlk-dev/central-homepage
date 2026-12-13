@@ -1,8 +1,18 @@
-# The Central — Phase 1
+# The Central — Phase 2
 
-Personal command center / life OS. React + Vite + Tailwind + Framer Motion + lucide-react. Installable PWA.
+Personal command center / life OS. React + Vite + Tailwind + Framer Motion + lucide-react, installable as a PWA, with a small
+Express + SQLite backend (one self-hosted container, port 8095).
 
 ## Run
+
+```bash
+npm install
+npm run dev:server # API + SQLite on http://localhost:8095 (data in ./data)
+npm run dev        # UI on http://localhost:5173, proxies /api and /uploads to :8095
+npm run build && npm start   # production: Express serves dist/ and /api on :8095
+```
+
+The UI works without the backend too (localStorage only); everything below is the Phase 1 workflow.
 
 ```bash
 npm install
@@ -38,3 +48,22 @@ public/                   manifest.json, sw.js, icons
 - Settings → *Quick launch links*: leave empty to simulate; fill in to open real services. "Ask AI" opens
   `<Open WebUI URL>/?q=<prompt>`.
 - "Listen to Briefing" uses the browser's built-in speech synthesis.
+
+## Backend (Phase 2)
+
+- `server/` — Express app. `./data/central.db` (SQLite, override the folder with `DATA_DIR`) and `./data/uploads/` (wallpapers, served at `/uploads`).
+- Tables: `settings` (JSON per key: `settings`, `apps`, `calendars`, `events`), `schedule_blocks`, `countdowns`, `briefing_items` (no endpoints yet).
+- API: `GET|POST /api/settings`, `GET /api/schedule?date=`, `POST /api/schedule`, `DELETE /api/schedule/:id`,
+  `GET|POST /api/countdowns`, `DELETE /api/countdowns/:id`, `POST /api/upload/wallpaper` (multipart field `file`), `GET /api/health`.
+- There is no authentication: run it on your LAN or behind a reverse proxy that handles auth.
+- The frontend keeps localStorage as a working copy and syncs to the API (`src/hooks/useServerSync.js`): edits made while the server is
+  unreachable are pushed when it is back, and changes from other devices show up within a minute.
+- Journal, to-dos and news picks are still device-local.
+
+## Docker
+
+```bash
+docker compose up -d --build   # http://<server>:8095
+```
+
+`docker-compose.yml` mounts `/DATA/AppData/homepage/data` (CasaOS) to `/app/data`. Back that folder up to keep your data.

@@ -1,11 +1,12 @@
-import { useEffect } from 'react'
-import { CircleCheck, ImageOff, RotateCcw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { CircleCheck, ImageOff, ImagePlus, RotateCcw } from 'lucide-react'
 import Sheet from './Sheet'
 import Toggle from './Toggle'
 import AppsManager from './settings/AppsManager'
 import CalendarsManager from './settings/CalendarsManager'
 import { BRIEFING_OPTIONS } from '../data/mock'
 import { useImageStatus } from '../hooks/useImageStatus'
+import { ApiError, WALLPAPER_MAX_BYTES, uploadWallpaper } from '../lib/api'
 
 const WIDGETS = [
   { key: 'calendar', label: 'Calendar', hint: 'Month view with multi-calendar tabs' },
@@ -39,6 +40,61 @@ function Range({ label, value, min, max, unit, onChange }) {
   )
 }
 
+/** Wallpaper upload: the image is stored on the server and its local URL becomes the background. */
+function WallpaperPicker({ url, onChange }) {
+  const imgStatus = useImageStatus(url.trim())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // lets the same file be picked again
+    if (!file) return
+    if (file.size > WALLPAPER_MAX_BYTES) {
+      setError(`That image is larger than ${WALLPAPER_MAX_BYTES / 1024 / 1024} MB.`)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      onChange(await uploadWallpaper(file))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not reach the server, so the image was not uploaded.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <span className="mb-2 block text-sm text-zinc-300">Wallpaper</span>
+      <label className={`btn cursor-pointer focus-within:ring-2 focus-within:ring-accent/50 ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+        <ImagePlus size={14} />
+        {busy ? 'Uploading…' : url ? 'Replace image' : 'Upload image'}
+        <input type="file" accept="image/*" onChange={pick} disabled={busy} className="sr-only" />
+      </label>
+      <span className="mt-2 flex min-h-4 items-center gap-1.5 text-xs">
+        {error && (
+          <span className="flex items-center gap-1.5 text-blush">
+            <ImageOff size={12} /> {error}
+          </span>
+        )}
+        {!error && imgStatus === 'loading' && <span className="text-zinc-500">Loading…</span>}
+        {!error && imgStatus === 'loaded' && (
+          <span className="flex items-center gap-1.5 text-sage">
+            <CircleCheck size={12} /> Image loaded
+          </span>
+        )}
+        {!error && imgStatus === 'error' && (
+          <span className="flex items-center gap-1.5 text-blush">
+            <ImageOff size={12} /> Could not load the current image
+          </span>
+        )}
+      </span>
+    </div>
+  )
+}
+
 function ScrollToSection({ id }) {
   useEffect(() => {
     if (!id) return undefined
@@ -50,10 +106,9 @@ function ScrollToSection({ id }) {
 
 export default function SettingsSheet({ open, onClose, section, settings, update, apps, setApps, calendars, setCalendars, eventCount, onDeleteCalendar, onReset }) {
   const { background: bg, widgets, briefing } = settings
-  const imgStatus = useImageStatus(bg.url.trim())
 
   return (
-    <Sheet open={open} onClose={onClose} title="Customize" subtitle="Saved automatically to this device.">
+    <Sheet open={open} onClose={onClose} title="Customize" subtitle="Saved automatically and synced to your server.">
       <ScrollToSection id={section} />
 
       <Section title="Display">
@@ -70,23 +125,7 @@ export default function SettingsSheet({ open, onClose, section, settings, update
       </Section>
 
       <Section title="Background">
-        <label className="block">
-          <span className="mb-2 block text-sm text-zinc-300">Image URL</span>
-          <input value={bg.url} onChange={(e) => update({ background: { url: e.target.value } })} placeholder="https://…/wallpaper.jpg" inputMode="url" className="field" />
-          <span className="mt-2 flex min-h-4 items-center gap-1.5 text-xs">
-            {imgStatus === 'loading' && <span className="text-zinc-500">Loading…</span>}
-            {imgStatus === 'loaded' && (
-              <span className="flex items-center gap-1.5 text-sage">
-                <CircleCheck size={12} /> Image loaded
-              </span>
-            )}
-            {imgStatus === 'error' && (
-              <span className="flex items-center gap-1.5 text-blush">
-                <ImageOff size={12} /> Could not load that image (check the URL or hotlink rules)
-              </span>
-            )}
-          </span>
-        </label>
+        <WallpaperPicker url={bg.url} onChange={(url) => update({ background: { url } })} />
         <Range label="Blur" value={bg.blur} min={0} max={32} unit="px" onChange={(blur) => update({ background: { blur } })} />
         <Range label="Darkness" value={bg.darkness} min={0} max={95} unit="%" onChange={(darkness) => update({ background: { darkness } })} />
         {bg.url && (
@@ -136,7 +175,7 @@ export default function SettingsSheet({ open, onClose, section, settings, update
       <div className="border-t border-white/[0.06] pt-6">
         <button
           onClick={() => {
-            if (window.confirm('Reset all settings, apps, calendars, events, countdowns, schedule and journal entries on this device?')) onReset()
+            if (window.confirm('Reset all settings, apps, calendars, events, countdowns, today’s schedule and journal entries?')) onReset()
           }}
           className="btn !border-blush/25 !bg-blush/10 text-blush hover:!bg-blush/20"
         >
