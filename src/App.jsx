@@ -1,33 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, Settings2 } from 'lucide-react'
-import { motion } from 'framer-motion'
 import Background from './components/Background'
 import BlockEditor from './components/BlockEditor'
-import CalendarCard from './components/CalendarCard'
-import Dock from './components/Dock'
-import Hero from './components/Hero'
+import CalendarPanel from './components/CalendarPanel'
+import CountdownEditor, { blankCountdown } from './components/CountdownEditor'
+import Countdowns from './components/Countdowns'
+import EventEditor from './components/EventEditor'
+import GreetingCard from './components/GreetingCard'
 import JournalSheet from './components/JournalSheet'
 import NewsCard from './components/NewsCard'
+import QuickLaunchBar from './components/QuickLaunchBar'
 import Schedule from './components/Schedule'
 import ServerPulse from './components/ServerPulse'
 import SettingsSheet from './components/SettingsSheet'
 import Toasts from './components/Toasts'
-import { INITIAL_BLOCKS, hydrateSettings } from './data/mock'
-import { useLocalStorage } from './hooks/useLocalStorage'
+import TopBar from './components/TopBar'
+import { INITIAL_BLOCKS } from './data/mock'
+import { hydrateSettings, seedApps, seedCalendars, seedCountdowns, seedEvents, seedNewsPicks, seedTodos } from './data/seeds'
+import { useCentralData } from './hooks/useCentralData'
 import { useNow } from './hooks/useNow'
+import { remove, upsert } from './lib/collections'
 import { dateKey, periodOf, toHttpUrl, uid } from './lib/time'
-
-const STORAGE = { settings: 'central.settings', blocks: 'central.blocks', journal: 'central.journal' }
 
 export default function App() {
   const now = useNow(1000)
-  const [settings, setSettings] = useLocalStorage(STORAGE.settings, null, hydrateSettings)
-  const [blocks, setBlocks] = useLocalStorage(STORAGE.blocks, INITIAL_BLOCKS)
-  const [journal, setJournal] = useLocalStorage(STORAGE.journal, {})
+  const data = useCentralData()
+  const [settings, setSettings] = data.settings
+  const [blocks, setBlocks] = data.blocks
+  const [journal, setJournal] = data.journal
+  const [apps, setApps] = data.apps
+  const [calendars, setCalendars] = data.calendars
+  const [events, setEvents] = data.events
+  const [countdowns, setCountdowns] = data.countdowns
+  const [todos, setTodos] = data.todos
+  const [newsPicks, setNewsPicks] = data.newsPicks
 
-  const [editor, setEditor] = useState({ open: false, block: null })
+  const [blockEditor, setBlockEditor] = useState({ open: false, block: null })
+  const [eventEditor, setEventEditor] = useState({ open: false, event: null })
+  const [countdownEditor, setCountdownEditor] = useState({ open: false, countdown: null })
   const [journalOpen, setJournalOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsState, setSettingsState] = useState({ open: false, section: '' })
   const [toasts, setToasts] = useState([])
   const [installEvent, setInstallEvent] = useState(null)
 
@@ -41,7 +52,7 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600)
   }, [])
 
-  // Shallow-merges nested groups (background, widgets, …) so callers can patch a single key.
+  // Shallow-merges nested groups (background, widgets, briefing) so callers can patch a single key.
   const updateSettings = useCallback(
     (patch) =>
       setSettings((s) => {
@@ -66,28 +77,33 @@ export default function App() {
     }
   }, [])
 
+  const install = async () => {
+    installEvent.prompt()
+    await installEvent.userChoice
+    setInstallEvent(null)
+  }
+
   /* ---------- launching / AI ---------- */
-  const openService = (service) => {
-    const url = toHttpUrl(settings.services[service.id] ?? '')
+  const openApp = (app) => {
+    const url = toHttpUrl(app.url)
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer')
-      notify({ title: `Opening ${service.name}`, body: url })
+      notify({ title: `Opening ${app.title}`, body: url })
     } else {
-      notify({ title: `Launching ${service.name}`, body: 'Simulated — add its URL in Customize to open it for real.' })
+      notify({ title: `Launching ${app.title}`, body: 'Simulated. Add its URL in Customize to open it for real.' })
     }
   }
 
   const askAI = (item) => {
-    const base = toHttpUrl(settings.services.openwebui)
+    const base = toHttpUrl(settings.askAiUrl)
     notify({ title: 'Opening Open WebUI', body: item.prompt })
     if (base) window.open(`${base.replace(/\/$/, '')}/?q=${encodeURIComponent(item.prompt)}`, '_blank', 'noopener,noreferrer')
   }
 
-  /* ---------- schedule ---------- */
+  /* ---------- schedule (timeline blocks) ---------- */
   const toggleBlock = (id) => setBlocks((bs) => bs.map((b) => (b.id === id ? { ...b, done: !b.done } : b)))
-  const openNewBlock = (start) => setEditor({ open: true, block: { id: '', title: '', start, dur: 30, type: 'work', done: false } })
-  const openBlock = (block) => setEditor({ open: true, block })
-  const closeEditor = useCallback(() => setEditor((e) => ({ ...e, open: false })), [])
+  const openNewBlock = (start) => setBlockEditor({ open: true, block: { id: '', title: '', start, dur: 30, type: 'work', done: false } })
+  const closeBlockEditor = useCallback(() => setBlockEditor((e) => ({ ...e, open: false })), [])
 
   const saveBlock = (block) => {
     if (block.id) {
@@ -96,14 +112,54 @@ export default function App() {
       setBlocks((bs) => [...bs, { ...block, id: uid() }])
       notify({ title: 'Task added', body: block.title })
     }
-    closeEditor()
+    closeBlockEditor()
   }
 
   const deleteBlock = (id) => {
-    setBlocks((bs) => bs.filter((b) => b.id !== id))
-    closeEditor()
+    setBlocks((bs) => remove(bs, id))
+    closeBlockEditor()
     notify({ title: 'Block removed' })
   }
+
+  /* ---------- calendar events ---------- */
+  const openNewEvent = (date) =>
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: calendars[0]?.id ?? '', date, allDay: false, start: 9 * 60, end: 10 * 60, note: '', yearly: false } })
+  const closeEventEditor = useCallback(() => setEventEditor((e) => ({ ...e, open: false })), [])
+
+  const saveEvent = (event) => {
+    setEvents((list) => upsert(list, event))
+    closeEventEditor()
+    notify({ title: eventEditor.event?.id ? 'Event updated' : 'Event added', body: event.title })
+  }
+
+  const deleteEvent = (id) => {
+    setEvents((list) => remove(list, id))
+    closeEventEditor()
+    notify({ title: 'Event removed' })
+  }
+
+  const deleteCalendar = (id) => {
+    setCalendars((list) => remove(list, id))
+    setEvents((list) => list.filter((e) => e.calendarId !== id))
+  }
+  const eventCount = (calendarId) => events.filter((e) => e.calendarId === calendarId).length
+
+  /* ---------- countdowns ---------- */
+  const closeCountdownEditor = useCallback(() => setCountdownEditor((e) => ({ ...e, open: false })), [])
+  const saveCountdown = (countdown) => {
+    setCountdowns((list) => upsert(list, countdown))
+    closeCountdownEditor()
+  }
+  const deleteCountdown = (id) => {
+    setCountdowns((list) => remove(list, id))
+    closeCountdownEditor()
+    notify({ title: 'Countdown removed' })
+  }
+
+  /* ---------- to-dos ---------- */
+  const toggleTodo = (id) => setTodos((list) => list.map((t) => (t.id === id ? { ...t, done: !t.done } : t)))
+  const addTodo = ({ title, tag }) => setTodos((list) => [{ id: uid(), title, tag, done: false }, ...list])
+  const clearDoneTodos = () => setTodos((list) => list.filter((t) => !t.done))
 
   /* ---------- journal ---------- */
   const todayEntry = journal[today]
@@ -112,80 +168,107 @@ export default function App() {
   const saveEntry = (entry) => {
     setJournal((j) => ({ ...j, [today]: { ...entry, savedAt: new Date().toISOString() } }))
     setJournalOpen(false)
-    notify({ title: 'Goodnight, ' + settings.name, body: 'Your reflection was saved.' })
+    notify({ title: 'Goodnight', body: 'Your reflection was saved.' })
   }
+
+  /* ---------- settings ---------- */
+  const openSettings = (section = '') => setSettingsState({ open: true, section })
+  const closeSettings = useCallback(() => setSettingsState((s) => ({ ...s, open: false })), [])
 
   const resetAll = () => {
     setSettings(hydrateSettings())
     setBlocks(INITIAL_BLOCKS)
     setJournal({})
-    setSettingsOpen(false)
+    setApps(seedApps())
+    setCalendars(seedCalendars())
+    setEvents(seedEvents())
+    setCountdowns(seedCountdowns())
+    setTodos(seedTodos())
+    setNewsPicks(seedNewsPicks())
+    closeSettings()
     notify({ title: 'Everything reset' })
   }
 
-  const install = async () => {
-    installEvent.prompt()
-    await installEvent.userChoice
-    setInstallEvent(null)
-  }
-
   const { widgets } = settings
-  const hasRightStack = widgets.calendar || widgets.news
+  const feedRow = widgets.news || widgets.serverPulse
 
   return (
     <div className="min-h-dvh">
       <Background {...settings.background} />
 
-      <main className="mx-auto max-w-[1500px] px-4 pb-44 pt-[max(1rem,env(safe-area-inset-top))] md:px-8 md:pb-48">
-        <header className="flex items-center justify-between py-3 md:py-5">
-          <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} className="flex items-center gap-3">
-            <img src="./icon.svg" alt="" className="h-8 w-8 rounded-xl" />
-            <div>
-              <p className="text-sm font-semibold leading-none tracking-wide text-zinc-100">The Central</p>
-              <p className="mt-1 text-[11px] leading-none text-zinc-500">Command center</p>
+      <main className="mx-auto max-w-[1500px] px-4 pb-16 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-8">
+        <TopBar now={now} canInstall={!!installEvent} onInstall={install} onOpenSettings={() => openSettings()} />
+
+        <div className="space-y-4 md:space-y-5">
+          <QuickLaunchBar apps={apps} onOpen={openApp} onManage={() => openSettings('settings-apps')} />
+
+          <GreetingCard
+            now={now}
+            period={period}
+            blocks={blocks}
+            events={events}
+            calendars={calendars}
+            todos={todos}
+            newsPicks={newsPicks}
+            briefingPrefs={settings.briefing}
+            journalEntry={todayEntry}
+            onOpenJournal={() => setJournalOpen(true)}
+            onToggleTodo={toggleTodo}
+            onAddTodo={addTodo}
+            onClearDone={clearDoneTodos}
+            notify={notify}
+          />
+
+          <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
+            <div className={widgets.calendar ? 'lg:col-span-5' : 'lg:col-span-12'}>
+              <Schedule now={now} blocks={blocks} onToggle={toggleBlock} onAdd={openNewBlock} onEdit={(block) => setBlockEditor({ open: true, block })} delay={0.12} />
             </div>
-          </motion.div>
-          <div className="flex items-center gap-2">
-            {installEvent && (
-              <button onClick={install} className="btn !px-3.5 !py-2 text-xs">
-                <Download size={14} />
-                Install
-              </button>
+            {widgets.calendar && (
+              <div className="lg:col-span-7">
+                <CalendarPanel now={now} events={events} calendars={calendars} onAdd={openNewEvent} onEdit={(event) => setEventEditor({ open: true, event })} delay={0.16} />
+              </div>
             )}
-            <motion.button whileTap={{ scale: 0.9, rotate: 30 }} whileHover={{ rotate: 45 }} onClick={() => setSettingsOpen(true)} aria-label="Open settings" className="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/[0.05] text-zinc-300 backdrop-blur-xl transition-colors hover:bg-white/10">
-              <Settings2 size={17} />
-            </motion.button>
           </div>
-        </header>
 
-        <div className="grid grid-cols-1 gap-4 md:gap-5 lg:grid-cols-12">
-          <div className={`[&>section]:h-full ${widgets.serverPulse ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
-            <Hero now={now} period={period} name={settings.name} blocks={blocks} todayEntry={todayEntry} onOpenJournal={() => setJournalOpen(true)} notify={notify} />
-          </div>
-          {widgets.serverPulse && (
-            <div className="[&>section]:h-full lg:col-span-4">
-              <ServerPulse delay={0.08} />
-            </div>
-          )}
+          {widgets.countdowns && <Countdowns now={now} countdowns={countdowns} events={events} onAdd={() => setCountdownEditor({ open: true, countdown: blankCountdown(now) })} onEdit={(countdown) => setCountdownEditor({ open: true, countdown })} delay={0.2} />}
 
-          <div className={hasRightStack ? 'lg:col-span-5' : 'lg:col-span-12'}>
-            <Schedule now={now} blocks={blocks} onToggle={toggleBlock} onAdd={openNewBlock} onEdit={openBlock} delay={0.16} />
-          </div>
-          {hasRightStack && (
-            <div className="flex flex-col gap-4 md:gap-5 lg:col-span-7">
-              {widgets.calendar && <CalendarCard now={now} countdown={settings.countdown} delay={0.22} />}
-              {widgets.news && <NewsCard onAskAI={askAI} delay={0.28} />}
+          {feedRow && (
+            <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
+              {widgets.news && (
+                <div className={widgets.serverPulse ? 'lg:col-span-8' : 'lg:col-span-12'}>
+                  <NewsCard onAskAI={askAI} picks={newsPicks} onTogglePick={(id) => setNewsPicks((p) => ({ ...p, [id]: !p[id] }))} briefingNewsOn={settings.briefing.news} delay={0.24} />
+                </div>
+              )}
+              {widgets.serverPulse && (
+                <div className={`lg:self-start ${widgets.news ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
+                  <ServerPulse delay={0.28} />
+                </div>
+              )}
             </div>
           )}
         </div>
       </main>
 
-      <Dock onOpen={openService} />
       <Toasts toasts={toasts} />
 
-      <BlockEditor open={editor.open} block={editor.block} onClose={closeEditor} onSave={saveBlock} onDelete={deleteBlock} />
+      <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
+      <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={calendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
+      <CountdownEditor open={countdownEditor.open} countdown={countdownEditor.countdown} events={events} now={now} onClose={closeCountdownEditor} onSave={saveCountdown} onDelete={deleteCountdown} />
       <JournalSheet open={journalOpen} onClose={closeJournal} entry={todayEntry} history={history} onSave={saveEntry} />
-      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} settings={settings} update={updateSettings} onReset={resetAll} />
+      <SettingsSheet
+        open={settingsState.open}
+        section={settingsState.section}
+        onClose={closeSettings}
+        settings={settings}
+        update={updateSettings}
+        apps={apps}
+        setApps={setApps}
+        calendars={calendars}
+        setCalendars={setCalendars}
+        eventCount={eventCount}
+        onDeleteCalendar={deleteCalendar}
+        onReset={resetAll}
+      />
     </div>
   )
 }

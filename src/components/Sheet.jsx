@@ -48,7 +48,7 @@ export default function Sheet({ open, onClose, title, subtitle, children, footer
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, info) => (info.offset.y > 110 || info.velocity.y > 600) && onClose()}
-            className="absolute inset-x-0 bottom-0 flex max-h-[90dvh] flex-col rounded-t-[28px] border border-white/10 bg-ink-800/95 shadow-2xl backdrop-blur-2xl md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[440px] md:rounded-l-[28px] md:rounded-tr-none"
+            className="absolute inset-x-0 bottom-0 flex max-h-[90dvh] flex-col rounded-t-[28px] border border-white/10 bg-ink-800/95 shadow-2xl backdrop-blur-2xl md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[480px] md:rounded-l-[28px] md:rounded-tr-none"
           >
             <div className="flex cursor-grab touch-none justify-center pb-1 pt-3 active:cursor-grabbing md:hidden" onPointerDown={(e) => controls.start(e)}>
               <span className="h-1 w-10 rounded-full bg-white/20" />

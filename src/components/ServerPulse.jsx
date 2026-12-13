@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Activity, ChevronDown, Cpu, GitPullRequest, HardDrive, MemoryStick } from 'lucide-react'
+import { Activity, ChevronDown, Cpu, HardDrive, MemoryStick } from 'lucide-react'
 import Card from './Card'
 import { CONTAINERS } from '../data/mock'
 
@@ -84,14 +84,6 @@ export default function ServerPulse({ delay }) {
         <Meter icon={HardDrive} label="Storage" value={stats.disk} />
       </div>
 
-      <motion.a href="#" onClick={(e) => e.preventDefault()} whileHover={{ x: 2 }} className="mt-5 flex items-start gap-3 rounded-2xl border border-gold/20 bg-gold/[0.06] px-4 py-3 transition-colors hover:bg-gold/10">
-        <GitPullRequest size={15} className="mt-0.5 shrink-0 text-gold" />
-        <span className="text-xs leading-relaxed text-zinc-300">
-          <span className="font-medium text-gold">Notice · </span>
-          Weekly maintenance script scheduled for Sunday
-          <span className="mt-0.5 block text-zinc-500">gitea · ops/maintenance #42</span>
-        </span>
-      </motion.a>
     </Card>
   )
 }

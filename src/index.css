@@ -59,3 +59,12 @@
     @apply w-full rounded-xl border border-white/[0.08] bg-black/20 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 transition-colors focus:border-accent/40 focus:outline-none;
   }
 }
+
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

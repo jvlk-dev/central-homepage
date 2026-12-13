@@ -1,28 +1,25 @@
-import { motion } from 'framer-motion'
-import { CircleAlert, CircleCheck, ImageOff, RotateCcw } from 'lucide-react'
+import { useEffect } from 'react'
+import { CircleCheck, ImageOff, RotateCcw } from 'lucide-react'
 import Sheet from './Sheet'
-import { SERVICES } from '../data/mock'
+import Toggle from './Toggle'
+import AppsManager from './settings/AppsManager'
+import CalendarsManager from './settings/CalendarsManager'
+import { BRIEFING_OPTIONS } from '../data/mock'
 import { useImageStatus } from '../hooks/useImageStatus'
 
 const WIDGETS = [
-  { key: 'calendar', label: 'Calendar & countdown', hint: 'Nextcloud events and the milestone timer' },
-  { key: 'serverPulse', label: 'Server pulse', hint: 'Container health and Gitea notices' },
-  { key: 'news', label: 'Briefing feed', hint: 'News cards with “Ask AI”' },
+  { key: 'calendar', label: 'Calendar', hint: 'Month view with multi-calendar tabs' },
+  { key: 'countdowns', label: 'Countdowns', hint: 'Event-driven and custom timers' },
+  { key: 'serverPulse', label: 'Server pulse', hint: 'Container health and resource meters' },
+  { key: 'news', label: 'Briefing feed', hint: 'News cards with Ask AI and briefing picks' },
 ]
 
-function Toggle({ checked, onChange, label }) {
+function Section({ id, title, hint, children }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${checked ? 'border-accent/40 bg-accent/30' : 'border-white/10 bg-white/[0.06]'}`}>
-      <motion.span layout transition={{ type: 'spring', stiffness: 500, damping: 32 }} className={`absolute top-0.5 h-[18px] w-[18px] rounded-full ${checked ? 'right-0.5 bg-indigo-100' : 'left-0.5 bg-zinc-400'}`} />
-    </button>
-  )
-}
-
-function Section({ title, children }) {
-  return (
-    <section className="border-t border-white/[0.06] py-6 first:border-0 first:pt-2">
-      <h3 className="eyebrow mb-4">{title}</h3>
-      <div className="space-y-4">{children}</div>
+    <section id={id} className="scroll-mt-2 border-t border-white/[0.06] py-6 first:border-0 first:pt-2">
+      <h3 className="eyebrow">{title}</h3>
+      {hint && <p className="mb-4 mt-1 text-xs text-zinc-600">{hint}</p>}
+      <div className={`space-y-4 ${hint ? '' : 'mt-4'}`}>{children}</div>
     </section>
   )
 }
@@ -42,20 +39,27 @@ function Range({ label, value, min, max, unit, onChange }) {
   )
 }
 
-export default function SettingsSheet({ open, onClose, settings, update, onReset }) {
-  const { background: bg, widgets, countdown, services } = settings
+function ScrollToSection({ id }) {
+  useEffect(() => {
+    if (!id) return undefined
+    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 380)
+    return () => clearTimeout(t)
+  }, [id])
+  return null
+}
+
+export default function SettingsSheet({ open, onClose, section, settings, update, apps, setApps, calendars, setCalendars, eventCount, onDeleteCalendar, onReset }) {
+  const { background: bg, widgets, briefing } = settings
   const imgStatus = useImageStatus(bg.url.trim())
 
   return (
     <Sheet open={open} onClose={onClose} title="Customize" subtitle="Saved automatically to this device.">
-      <Section title="Profile">
-        <label className="block">
-          <span className="mb-2 block text-sm text-zinc-300">Your name</span>
-          <input value={settings.name} onChange={(e) => update({ name: e.target.value })} className="field" />
-        </label>
+      <ScrollToSection id={section} />
+
+      <Section title="Display">
         <label className="block">
           <span className="mb-1 block text-sm text-zinc-300">Preview time of day</span>
-          <span className="mb-2 block text-xs text-zinc-600">Test the three hero states without waiting.</span>
+          <span className="mb-2 block text-xs text-zinc-600">Test the morning, afternoon and evening greeting without waiting.</span>
           <select value={settings.timeOverride} onChange={(e) => update({ timeOverride: e.target.value })} className="field">
             <option value="auto" className="bg-ink-800">Automatic (follow the clock)</option>
             <option value="morning" className="bg-ink-800">Morning</option>
@@ -78,7 +82,7 @@ export default function SettingsSheet({ open, onClose, settings, update, onReset
             )}
             {imgStatus === 'error' && (
               <span className="flex items-center gap-1.5 text-blush">
-                <ImageOff size={12} /> Couldn’t load that image (check the URL or CORS/hotlink rules)
+                <ImageOff size={12} /> Could not load that image (check the URL or hotlink rules)
               </span>
             )}
           </span>
@@ -104,34 +108,35 @@ export default function SettingsSheet({ open, onClose, settings, update, onReset
         ))}
       </Section>
 
-      <Section title="Countdown">
-        <label className="block">
-          <span className="mb-2 block text-sm text-zinc-300">Label</span>
-          <input value={countdown.label} onChange={(e) => update({ countdown: { label: e.target.value } })} className="field" />
-        </label>
-        <label className="block">
-          <span className="mb-2 block text-sm text-zinc-300">Target</span>
-          <input type="datetime-local" value={countdown.target} onChange={(e) => update({ countdown: { target: e.target.value } })} className="field [color-scheme:dark]" />
-        </label>
+      <Section id="settings-apps" title="QuickLaunch apps" hint="Add, edit, reorder or delete the apps in the launcher bar. Leave the URL empty to simulate a launch.">
+        <AppsManager apps={apps} setApps={setApps} />
       </Section>
 
-      <Section title="Quick launch links">
-        <p className="-mt-2 flex items-start gap-2 text-xs text-zinc-600">
-          <CircleAlert size={13} className="mt-0.5 shrink-0" />
-          Leave empty to simulate. “Ask AI” deep-links to <code className="text-zinc-500">{'<Open WebUI>/?q=…'}</code>.
-        </p>
-        {SERVICES.map((s) => (
-          <label key={s.id} className="block">
-            <span className="mb-1.5 block text-sm text-zinc-300">{s.name}</span>
-            <input value={services[s.id]} onChange={(e) => update({ services: { [s.id]: e.target.value } })} placeholder={`http://${s.id}.local`} inputMode="url" className="field" />
+      <Section id="settings-calendars" title="Calendars" hint="Labels and colour tags used by the calendar tabs and event cards.">
+        <CalendarsManager calendars={calendars} eventCount={eventCount} onChange={setCalendars} onDelete={onDeleteCalendar} />
+      </Section>
+
+      <Section id="settings-briefing" title="Morning briefing" hint="What the audio briefing reads out. News items are picked individually in the Briefing feed.">
+        {BRIEFING_OPTIONS.map((o) => (
+          <label key={o.key} className="flex cursor-pointer items-start gap-3">
+            <input type="checkbox" checked={briefing[o.key]} onChange={(e) => update({ briefing: { [o.key]: e.target.checked } })} className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#9aa8f5]" />
+            <span>
+              <span className="block text-sm text-zinc-200">{o.label}</span>
+              <span className="block text-xs text-zinc-600">{o.hint}</span>
+            </span>
           </label>
         ))}
+        <label className="block pt-2">
+          <span className="mb-1 block text-sm text-zinc-300">Open WebUI URL for “Ask AI”</span>
+          <span className="mb-2 block text-xs text-zinc-600">Opens a new tab with your prompt prefilled. Leave empty to simulate.</span>
+          <input value={settings.askAiUrl} onChange={(e) => update({ askAiUrl: e.target.value })} placeholder="http://openwebui.local:3000" inputMode="url" className="field" />
+        </label>
       </Section>
 
       <div className="border-t border-white/[0.06] pt-6">
         <button
           onClick={() => {
-            if (window.confirm('Reset all settings, schedule and journal entries on this device?')) onReset()
+            if (window.confirm('Reset all settings, apps, calendars, events, countdowns, schedule and journal entries on this device?')) onReset()
           }}
           className="btn !border-blush/25 !bg-blush/10 text-blush hover:!bg-blush/20"
         >

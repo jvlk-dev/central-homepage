@@ -1,36 +1,4 @@
-import { toLocalInput } from '../lib/time'
-
-const HOUR = 3600_000
-
-// Default countdown: ~4d 12h 30m from first launch, then persisted so it keeps ticking down.
-const defaultTarget = () => toLocalInput(new Date(Date.now() + 4 * 24 * HOUR + 12 * HOUR + 30 * 60_000))
-
-export const makeDefaultSettings = () => ({
-  name: 'Commander',
-  timeOverride: 'auto', // auto | morning | afternoon | evening (handy for previewing the hero states)
-  background: { url: '', blur: 8, darkness: 55 },
-  widgets: { calendar: true, serverPulse: true, news: true },
-  countdown: { label: 'Valheim Next Update', target: defaultTarget() },
-  // Leave a URL empty to simulate the launch; add one to really open it.
-  services: {
-    nextcloud: '',
-    openwebui: '',
-    jellyfin: '',
-    gitea: '',
-    litellm: '',
-    casaos: '',
-  },
-})
-
-/** Merge stored settings over defaults (one level deep), so new keys survive upgrades. */
-export function hydrateSettings(stored = {}) {
-  const defaults = makeDefaultSettings()
-  const out = { ...defaults, ...stored }
-  for (const k of ['background', 'widgets', 'countdown', 'services']) {
-    out[k] = { ...defaults[k], ...(stored[k] ?? {}) }
-  }
-  return out
-}
+// Mock content for Phase 1. Replace with real integrations (Nextcloud, Gitea, weather API, ...) later.
 
 export const BLOCK_TYPES = {
   work: { label: 'Work', tone: 'accent' },
@@ -52,28 +20,12 @@ export const INITIAL_BLOCKS = [
   { id: 'b9', title: 'Valheim night with friends', start: t(20, 30), dur: 90, type: 'personal', done: false },
 ]
 
-export const QUOTES = [
-  { text: 'We are what we repeatedly do. Excellence, then, is not an act, but a habit.', by: 'Will Durant' },
-  { text: 'The impediment to action advances action. What stands in the way becomes the way.', by: 'Marcus Aurelius' },
-  { text: 'Simplicity is the ultimate sophistication.', by: 'Leonardo da Vinci' },
-  { text: 'Do what you can, with what you have, where you are.', by: 'Theodore Roosevelt' },
-  { text: 'Well begun is half done.', by: 'Aristotle' },
-  { text: 'It is not that we have a short time to live, but that we waste much of it.', by: 'Seneca' },
-  { text: 'Quality is not an act, it is a habit.', by: 'Aristotle' },
-]
+export const WEATHER = { city: 'Prague', temp: 4, condition: 'Partly Cloudy', high: 7, low: 1 }
 
-export const OVERNIGHT = [
-  { icon: 'mail', label: '7 new emails', detail: '2 flagged' },
-  { icon: 'shield', label: 'Backups verified', detail: '03:00 · 41 GB' },
-  { icon: 'cloud', label: '4°C, clear skies', detail: 'High 9°C' },
-]
-
-export const EVENTS = [
-  { id: 'e1', title: "Grandmother's Birthday", allDay: true, icon: 'cake', note: 'Call before dinner' },
-  { id: 'e2', title: 'Doctor Appointment', start: t(14), end: t(15), icon: 'stethoscope', note: 'Dr. Meyer · Central Clinic' },
-  { id: 'e3', title: 'Family video call', start: t(19), end: t(19, 45), icon: 'video', note: 'Nextcloud Talk' },
-  { id: 'e4', title: 'Valheim night', start: t(20, 30), end: t(22), icon: 'gamepad', note: 'Dedicated server · 4 players' },
-]
+export const MAINTENANCE = {
+  title: 'Weekly maintenance script scheduled for Sunday',
+  source: 'gitea · ops/maintenance #42',
+}
 
 export const NEWS = [
   {
@@ -109,28 +61,18 @@ export const NEWS = [
   },
 ]
 
+const UPTIME = { 'valheim-server': '3d', 'open-webui': '12d', litellm: '12d' }
 export const CONTAINERS = [
-  { name: 'nextcloud', status: 'up', uptime: '34d' },
-  { name: 'open-webui', status: 'up', uptime: '12d' },
-  { name: 'litellm', status: 'up', uptime: '12d' },
-  { name: 'jellyfin', status: 'up', uptime: '34d' },
-  { name: 'gitea', status: 'up', uptime: '34d' },
-  { name: 'valheim-server', status: 'up', uptime: '3d' },
-  { name: 'postgres', status: 'up', uptime: '34d' },
-  { name: 'redis', status: 'up', uptime: '34d' },
-  { name: 'traefik', status: 'up', uptime: '34d' },
-  { name: 'vaultwarden', status: 'up', uptime: '34d' },
-  { name: 'uptime-kuma', status: 'up', uptime: '34d' },
-  { name: 'portainer', status: 'up', uptime: '34d' },
-  { name: 'syncthing', status: 'up', uptime: '34d' },
-  { name: 'casaos', status: 'up', uptime: '34d' },
-]
+  'nextcloud', 'open-webui', 'litellm', 'jellyfin', 'gitea', 'valheim-server', 'postgres',
+  'redis', 'traefik', 'vaultwarden', 'uptime-kuma', 'portainer', 'syncthing', 'casaos',
+].map((name) => ({ name, status: 'up', uptime: UPTIME[name] ?? '34d' }))
 
-export const SERVICES = [
-  { id: 'nextcloud', name: 'Nextcloud', icon: 'cloud', color: '#8dbbe6', status: 'online' },
-  { id: 'openwebui', name: 'Open WebUI', icon: 'sparkles', color: '#d4d7e0', status: 'online' },
-  { id: 'jellyfin', name: 'Jellyfin', icon: 'film', color: '#b49cdc', status: 'online' },
-  { id: 'gitea', name: 'Gitea', icon: 'git', color: '#93c98f', status: 'online' },
-  { id: 'litellm', name: 'LiteLLM', icon: 'zap', color: '#e2bd7c', status: 'online' },
-  { id: 'casaos', name: 'CasaOS', icon: 'server', color: '#82c4c7', status: 'online' },
+/** Muted swatches offered by the colour pickers. */
+export const SWATCHES = ['#9aa8f5', '#86c9ad', '#e2bd7c', '#e29a9a', '#8dbbe6', '#b49cdc', '#82c4c7', '#d4d7e0']
+
+export const BRIEFING_OPTIONS = [
+  { key: 'weather', label: 'Weather', hint: 'Prague conditions and temperature' },
+  { key: 'agenda', label: 'Nextcloud agenda', hint: 'Today’s calendar events and open to-dos' },
+  { key: 'maintenance', label: 'Server maintenance', hint: 'Gitea notices about upcoming maintenance' },
+  { key: 'news', label: 'Tech news', hint: 'Only the feed items you marked “Include in briefing”' },
 ]

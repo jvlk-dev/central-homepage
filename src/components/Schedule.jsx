@@ -4,6 +4,7 @@ import { CalendarClock, Dumbbell, LocateFixed, Plus } from 'lucide-react'
 import Card, { CardHeader } from './Card'
 import CheckCircle from './CheckCircle'
 import { BLOCK_TYPES } from '../data/mock'
+import { ROW_HEIGHT } from '../lib/layout'
 import { DAY_END, DAY_START, fmtTime, minutesOf } from '../lib/time'
 
 export const SLOT = 30 // minutes per row
@@ -65,7 +66,7 @@ export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }
   const nextFree = () => Math.min(DAY_END - SLOT, Math.max(DAY_START, Math.ceil(nowMin / SLOT) * SLOT))
 
   return (
-    <Card delay={delay} className="flex flex-col p-5 md:p-6" hover={false}>
+    <Card delay={delay} className={`flex flex-col p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
       <CardHeader
         icon={CalendarClock}
         title="Today’s timeline"
@@ -94,7 +95,7 @@ export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }
         )}
       </div>
 
-      <div ref={scroller} className="relative -mx-2 h-[520px] overflow-y-auto overscroll-contain rounded-2xl px-2 md:h-[620px]">
+      <div ref={scroller} className="relative -mx-2 h-[480px] min-h-0 overflow-y-auto overscroll-contain rounded-2xl px-2 lg:h-auto lg:flex-1">
         <div className="relative" style={{ height: SLOTS.length * SLOT_H }}>
           {/* 30-minute grid — every row is a button that creates a task */}
           {SLOTS.map((min) => {
