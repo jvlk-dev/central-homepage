@@ -32,7 +32,8 @@ Journal and to-dos stay in the browser (localStorage). Countdowns used to have t
 
 - **Calendar integration** — Nextcloud CalDAV base URL (e.g. `https://cloud.example.com/remote.php/dav/calendars/username/`), username,
   app password, sync interval (default 15 min). The server fetches the events; the browser never sees the credentials. Synced events
-  are read-only and appear next to your own.
+  appear next to your own. **New events are written to the Nextcloud calendar you pick** in the Add event drawer; you can delete synced
+  events that do not repeat. Editing happens in Nextcloud. Device-only calendars (Customize → Device-only calendars) are optional and never created automatically.
 - **Weather & daylight** — Open-Meteo for the saved location (default Prague); sunrise/sunset are computed locally.
 - **Briefing feed integration** — webhook token for n8n, and optional RSS feeds (fetched hourly).
 - **QuickLaunch icons** — pick a Lucide icon or upload PNG / SVG / WebP (max 1 MB). The `icon` field holds either the Lucide key or the image URL.
@@ -42,6 +43,7 @@ Journal and to-dos stay in the browser (localStorage). Countdowns used to have t
 - `GET|POST /api/settings` — JSON documents by key (`integrations` is not accessible here).
 - `GET|PUT /api/integrations` — config without secrets (`hasPassword`, `hasToken`); secrets are set by sending them, removed with `null`.
 - `GET /api/calendar/events?from=YYYY-MM-DD&to=YYYY-MM-DD` — cached Nextcloud events (default: today + 7 days); `POST /api/calendar/sync` syncs now.
+- `POST /api/calendar/events` — creates an event in Nextcloud (`PUT <calendar>/<uuid>.ics`): `{ calendarId, title, description, allDay, start, end }` (timed: ISO instants with a zone; all-day: `YYYY-MM-DD`, end exclusive and optional). `DELETE /api/calendar/events/:id` deletes it again; repeating events are refused (delete the series in Nextcloud).
 - `GET /api/briefing`, `PATCH /api/briefing/:id` (`{include_in_tts}`), `DELETE /api/briefing/:id`, `DELETE /api/briefing[?kind=news|server]`.
 - `POST /api/briefing` — needs `Authorization: Bearer <token>` (or `X-Briefing-Token`); disabled until a token is set.
 - `GET /api/schedule?date=`, `POST /api/schedule`, `DELETE /api/schedule/:id`

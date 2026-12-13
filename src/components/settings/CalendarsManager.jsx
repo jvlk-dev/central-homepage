@@ -25,7 +25,7 @@ export default function CalendarsManager({ calendars, eventCount, onChange, onDe
 
   return (
     <div className="space-y-2">
-      {calendars.length === 0 && <p className="rounded-xl border border-dashed border-white/10 px-4 py-4 text-center text-xs text-zinc-600">No calendars yet. One is created when you add your first event, or add your own below.</p>}
+      {calendars.length === 0 && <p className="rounded-xl border border-dashed border-white/10 px-4 py-4 text-center text-xs text-zinc-600">No device-only calendars. New events go to your Nextcloud calendars; add one below only if you want events that stay on this device.</p>}
       {calendars.map((c) => (
         <div key={c.id} className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-2">
           <div className="flex items-center gap-2">

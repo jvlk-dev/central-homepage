@@ -152,7 +152,7 @@ export default function SettingsSheet({ open, onClose, section, settings, update
         <AppsManager apps={apps} setApps={setApps} />
       </Section>
 
-      <Section id="settings-calendars" title="Calendars" hint="Labels and colour tags for the events you add yourself. Nextcloud calendars bring their own names and colours.">
+      <Section id="settings-calendars" title="Device-only calendars" hint="Optional. Events in these calendars are stored on your server only, not in Nextcloud. Nextcloud calendars bring their own names and colours.">
         <CalendarsManager calendars={calendars} eventCount={eventCount} onChange={setCalendars} onDelete={onDeleteCalendar} />
       </Section>
 

@@ -12,7 +12,7 @@ const FALLBACK = '#9aa8f5'
 function EventCard({ event, calendar, dateLabel, onClick }) {
   const color = calendar?.color ?? FALLBACK
   return (
-    <motion.button layout type="button" onClick={event.readOnly ? undefined : onClick} whileHover={event.readOnly ? undefined : { x: 2 }} title={event.readOnly ? 'Synced from Nextcloud (read-only)' : undefined} className={`flex w-full items-stretch gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3 text-left transition-colors ${event.readOnly ? 'cursor-default' : 'hover:bg-white/[0.05]'}`}>
+    <motion.button layout type="button" onClick={onClick} whileHover={{ x: 2 }} title={event.readOnly ? 'Synced from Nextcloud' : undefined} className="flex w-full items-stretch gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3 text-left transition-colors hover:bg-white/[0.05]">
       <span className="w-1 shrink-0 rounded-full" style={{ backgroundColor: color }} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 truncate text-sm font-medium text-zinc-100">

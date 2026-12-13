@@ -73,6 +73,10 @@ export const calendarApi = {
   events: (from, to) => request(`/api/calendar/events?from=${from}&to=${to}`),
   /** Syncs now and reports the outcome: { configured, syncedAt, error, warnings, calendars: n, events: n }. */
   sync: () => request('/api/calendar/sync', { method: 'POST', timeout: 60_000 }),
+  /** Writes a new event to Nextcloud: { calendarId, title, description, allDay, start, end }. Timed: ISO instants. All-day: YYYY-MM-DD (end exclusive). */
+  create: (event) => request('/api/calendar/events', { method: 'POST', body: event, timeout: 30_000 }),
+  /** Deletes an event (server event id) from Nextcloud. Repeating events are refused by the server. */
+  remove: (id) => request(`/api/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE', timeout: 30_000 }),
 }
 
 /* ---------- briefing items (news cards + server notices pushed by n8n or imported from RSS) ---------- */

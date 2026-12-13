@@ -1,9 +1,10 @@
+import crypto from 'node:crypto'
 import ICAL from 'ical.js'
 import { XMLParser } from 'fast-xml-parser'
 
 /*
- * Minimal read-only CalDAV client (Nextcloud, Radicale, Baikal, ...): discover the calendars under the configured URL,
- * ask each for the VEVENTs in a time window and flatten them into plain JSON events.
+ * Minimal CalDAV client (Nextcloud, Radicale, Baikal, ...): discover the calendars under the configured URL,
+ * ask each for the VEVENTs in a time window and flatten them into plain JSON events; create and delete single events.
  *
  * Event: { id, uid, calendarId, title, location, description, allDay, start, end }
  *   timed events:   start / end are ISO instants (UTC)
@@ -85,6 +86,8 @@ function okProps(response) {
 
 const textOf = (v) => (typeof v === 'string' ? v : typeof v?.['#text'] === 'string' ? v['#text'] : '')
 
+const basicAuth = (config) => `Basic ${Buffer.from(`${config.username}:${config.password}`, 'utf8').toString('base64')}`
+
 const log = (...args) => console.log('[caldav]', ...args)
 
 /** Calendars below baseUrl (or baseUrl itself when it already is one), each with the hrefs of the event objects the server listed. */
@@ -110,7 +113,7 @@ async function discoverCalendars(baseUrl, auth) {
 const pad = (n) => String(n).padStart(2, '0')
 const dateOnly = (t) => `${t.year}-${pad(t.month)}-${pad(t.day)}` // not toJSDate(): that would shift a date by the server UTC offset
 
-function toEvent(calendarId, { item, startDate, endDate }) {
+function toEvent(calendarId, href, { item, startDate, endDate }) {
   if (/^cancelled$/i.test(item.component.getFirstPropertyValue('status') ?? '')) return null
   const allDay = startDate.isDate
   const start = allDay ? dateOnly(startDate) : startDate.toJSDate().toISOString()
@@ -124,6 +127,8 @@ function toEvent(calendarId, { item, startDate, endDate }) {
   return {
     id: `${calendarId}~${item.uid}~${start}`,
     uid: item.uid,
+    href, // the object's real address on the server (not always <uid>.ics); used to delete it
+    recurring: item.isRecurring() || item.component.hasProperty('recurrence-id'),
     calendarId,
     title: (item.summary ?? '').trim() || '(no title)',
     location: (item.location ?? '').trim(),
@@ -135,7 +140,7 @@ function toEvent(calendarId, { item, startDate, endDate }) {
 }
 
 /** Events of one VCALENDAR document. The server normally expands recurrences (calendar-data/expand); if it did not, expand them here. */
-function eventsFromIcs(calendarId, ics, from, to, stats) {
+function eventsFromIcs(calendarId, href, ics, from, to, stats) {
   const root = new ICAL.Component(ICAL.parse(ics))
   for (const tz of root.getAllSubcomponents('vtimezone')) ICAL.TimezoneService.register(tz)
 
@@ -149,7 +154,7 @@ function eventsFromIcs(calendarId, ics, from, to, stats) {
   const toT = ICAL.Time.fromJSDate(to, true)
   const out = []
   const push = (details) => {
-    const ev = toEvent(calendarId, details)
+    const ev = toEvent(calendarId, href, details)
     if (ev) out.push(ev)
   }
 
@@ -191,7 +196,7 @@ async function fetchObjectsDirectly(cal, hrefs, auth, from, to, stats) {
       const res = await fetch(url, { headers: { Authorization: auth, Accept: 'text/calendar' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       stats.objects += 1
-      const all = eventsFromIcs(cal.id, await res.text(), from, to, stats)
+      const all = eventsFromIcs(cal.id, href, await res.text(), from, to, stats)
       const inside = all.filter((e) => overlaps(e, from, to))
       stats.outsideWindow += all.length - inside.length
       events.push(...inside)
@@ -207,7 +212,7 @@ async function fetchObjectsDirectly(cal, hrefs, auth, from, to, stats) {
  * One calendar failing does not fail the sync; it is reported in `warnings`. Progress is logged with a [caldav] prefix.
  */
 export async function fetchCalendars(config, from, to) {
-  const auth = `Basic ${Buffer.from(`${config.username}:${config.password}`, 'utf8').toString('base64')}`
+  const auth = basicAuth(config)
   const calendars = await discoverCalendars(config.url, auth)
   log(`Found ${calendars.length} event calendar(s) under the URL; syncing ${from.toISOString().slice(0, 10)} .. ${to.toISOString().slice(0, 10)}`)
   if (calendars.length === 0) throw new CaldavError('Connected, but no event calendars were found under that URL.')
@@ -226,7 +231,7 @@ export async function fetchCalendars(config, from, to) {
           if (!ics) continue
           stats.objects += 1
           try {
-            found.push(...eventsFromIcs(cal.id, ics, from, to, stats))
+            found.push(...eventsFromIcs(cal.id, textOf(response.href), ics, from, to, stats))
           } catch (e) {
             stats.errors.push(`${textOf(response.href)}: ${e.message}`)
           }
@@ -257,5 +262,111 @@ export async function fetchCalendars(config, from, to) {
 
   events.sort((a, b) => a.start.localeCompare(b.start))
   log(`Parsed ${events.length} events successfully${warnings.length ? ` (${warnings.length} warning(s))` : ''}`)
-  return { calendars: calendars.map(({ id, label, color }) => ({ id, label, color })), events: events.slice(0, MAX_EVENTS), warnings }
+  return { calendars: calendars.map(({ id, label, color, url }) => ({ id, label, color, url })), events: events.slice(0, MAX_EVENTS), warnings }
+}
+
+/* ---------- writing: create and delete events ---------- */
+
+// RFC 5545 text escaping and line folding (75 octets per line, CRLF line ends)
+const BS = String.fromCharCode(92)
+const NL = String.fromCharCode(10)
+const escapeText = (s) => s.split(BS).join(BS + BS).split(';').join(BS + ';').split(',').join(BS + ',').split(String.fromCharCode(13)).join('').split(NL).join(BS + 'n')
+
+function fold(line) {
+  const out = []
+  let current = ''
+  let bytes = 0
+  for (const ch of line) {
+    const size = Buffer.byteLength(ch)
+    if (bytes + size > 75) {
+      out.push(current)
+      current = ' ' // continuation lines start with one space, which counts towards their 75 octets
+      bytes = 1
+    }
+    current += ch
+    bytes += size
+  }
+  out.push(current)
+  return out.join('\r\n')
+}
+
+const utcStamp = (date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+
+/** A VCALENDAR holding one VEVENT. All-day: start / end are YYYY-MM-DD (end exclusive). Timed: start / end are Dates. */
+function buildIcs({ uid, title, description, allDay, start, end }) {
+  const when = allDay
+    ? [`DTSTART;VALUE=DATE:${start.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${end.replace(/-/g, '')}`]
+    : [`DTSTART:${utcStamp(start)}`, `DTEND:${utcStamp(end)}`]
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//The Central//Homepage//EN',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${utcStamp(new Date())}`,
+    ...when,
+    `SUMMARY:${escapeText(title)}`,
+    ...(description ? [`DESCRIPTION:${escapeText(description)}`] : []),
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ]
+  return `${lines.map(fold).join('\r\n')}\r\n`
+}
+
+async function send(url, { method, auth, body, headers }) {
+  try {
+    return await fetch(url, { method, body, headers: { Authorization: auth, ...headers }, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) })
+  } catch (e) {
+    throw new CaldavError(explain(e))
+  }
+}
+
+function writeError(res, action) {
+  if (res.status === 401) return new CaldavError('The server rejected the username or app password (401).')
+  if (res.status === 403) return new CaldavError(`Nextcloud refused to ${action} (403). The calendar may be read-only (for example shared with view-only access).`)
+  if (res.status === 404) return new CaldavError(`Nextcloud could not find the calendar to ${action} (404).`)
+  if (res.status === 412) return new CaldavError('An event with that ID already exists (412). Try again.')
+  return new CaldavError(`Nextcloud could not ${action} (HTTP ${res.status}).`)
+}
+
+/**
+ * Creates an event in `calendar` ({ id, url }) with PUT <calendar>/<uuid>.ics. `input`: { title, description, allDay, start, end }
+ * (all-day: YYYY-MM-DD strings, end exclusive; timed: Dates). Returns the event in the same shape the sync produces.
+ */
+export async function createEvent(config, calendar, input) {
+  const uid = crypto.randomUUID()
+  const base = calendar.url.endsWith('/') ? calendar.url : `${calendar.url}/`
+  const target = new URL(`${uid}.ics`, base)
+  const res = await send(target, {
+    method: 'PUT',
+    auth: basicAuth(config),
+    body: buildIcs({ uid, ...input }),
+    headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-None-Match': '*' }, // never overwrite an existing object
+  })
+  if (res.status !== 201 && res.status !== 204) throw writeError(res, 'create the event')
+  const start = input.allDay ? input.start : input.start.toISOString()
+  log(`Created event ${uid} in ${calendar.id} (HTTP ${res.status})`)
+  return {
+    id: `${calendar.id}~${uid}~${start}`,
+    uid,
+    href: target.pathname,
+    recurring: false,
+    calendarId: calendar.id,
+    title: input.title,
+    location: '',
+    description: input.description,
+    allDay: input.allDay,
+    start,
+    end: input.allDay ? input.end : input.end.toISOString(),
+  }
+}
+
+/** Deletes one event object. `href` is the address the sync recorded; it must stay on the configured server. */
+export async function deleteObject(config, calendar, href) {
+  const target = new URL(href, calendar.url)
+  if (target.origin !== new URL(config.url).origin) throw new CaldavError('Refusing to send credentials to a different server.')
+  const res = await send(target, { method: 'DELETE', auth: basicAuth(config) })
+  if (res.status === 404) return // already gone
+  if (res.status !== 200 && res.status !== 204) throw writeError(res, 'delete the event')
+  log(`Deleted ${target.pathname} (HTTP ${res.status})`)
 }

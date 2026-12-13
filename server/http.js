@@ -1,8 +1,10 @@
 /** Thrown from validators and handlers; the error middleware turns it into a JSON response. */
 export class HttpError extends Error {
-  constructor(status, message) {
+  /** 5xx messages are hidden from clients unless `expose` is set (used for upstream errors that are safe and useful to show). */
+  constructor(status, message, expose = status < 500) {
     super(message)
     this.status = status
+    this.expose = expose
   }
 }
 

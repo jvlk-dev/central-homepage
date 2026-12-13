@@ -14,13 +14,14 @@ import ServerPulse from './components/ServerPulse'
 import SettingsSheet from './components/SettingsSheet'
 import Toasts from './components/Toasts'
 import TopBar from './components/TopBar'
-import { DEFAULT_CALENDAR } from './data/options'
 import { useBriefing } from './hooks/useBriefing'
 import { useCentralData } from './hooks/useCentralData'
 import { useNow } from './hooks/useNow'
 import { useRemoteCalendar } from './hooks/useRemoteCalendar'
 import { useWeather } from './hooks/useWeather'
 import { remove, upsert } from './lib/collections'
+import { calendarApi } from './lib/api'
+import { isRemoteCalendar, toCreatePayload } from './lib/remoteEvents'
 import { hydrateSettings } from './lib/settings'
 import { dateKey, periodOf, toHttpUrl, uid } from './lib/time'
 
@@ -133,19 +134,38 @@ export default function App() {
   }
 
   /* ---------- calendar events ---------- */
-  const openNewEvent = (date) =>
-    setEventEditor({ open: true, event: { id: '', title: '', calendarId: ownCalendars[0]?.id ?? DEFAULT_CALENDAR.id, date, allDay: false, start: 9 * 60, end: 10 * 60, note: '', yearly: false } })
+  // New events go to a synced Nextcloud calendar (or to a calendar the user created by hand). Nothing is created implicitly.
+  const writableCalendars = useMemo(() => [...remote.calendars, ...ownCalendars], [remote.calendars, ownCalendars])
+  const openNewEvent = (date) => {
+    if (writableCalendars.length === 0) {
+      notify({ title: 'No calendar to add to', body: 'Connect Nextcloud in Customize to add events.' })
+      openSettings('settings-calendar-integration')
+      return
+    }
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: writableCalendars[0].id, date, allDay: false, start: 9 * 60, end: 10 * 60, note: '', yearly: false } })
+  }
   const closeEventEditor = useCallback(() => setEventEditor((e) => ({ ...e, open: false })), [])
 
-  const saveEvent = (event) => {
-    if (!ownCalendars.some((c) => c.id === event.calendarId)) setCalendars((list) => [...list, DEFAULT_CALENDAR]) // first event ever: create the default calendar on demand
-    setEvents((list) => upsert(list, event))
+  // Rejects when Nextcloud refuses; the editor stays open and shows the message.
+  const saveEvent = async (event) => {
+    if (isRemoteCalendar(event.calendarId)) {
+      await calendarApi.create(toCreatePayload(event))
+      await remote.reload() // show the real synced state right away
+    } else {
+      setEvents((list) => upsert(list, event))
+    }
     closeEventEditor()
     notify({ title: eventEditor.event?.id ? 'Event updated' : 'Event added', body: event.title })
   }
 
-  const deleteEvent = (id) => {
-    setEvents((list) => remove(list, id))
+  const deleteEvent = async (id) => {
+    const target = events.find((e) => e.id === id)
+    if (target?.readOnly) {
+      await calendarApi.remove(target.remoteId)
+      await remote.reload()
+    } else {
+      setEvents((list) => remove(list, id))
+    }
     closeEventEditor()
     notify({ title: 'Event removed' })
   }
@@ -265,7 +285,7 @@ export default function App() {
       <Toasts toasts={toasts} />
 
       <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
-      <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={ownCalendars.length ? ownCalendars : [DEFAULT_CALENDAR]} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
+      <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={writableCalendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
       <CountdownEditor open={countdownEditor.open} countdown={countdownEditor.countdown} events={events} now={now} onClose={closeCountdownEditor} onSave={saveCountdown} onDelete={deleteCountdown} />
       <JournalSheet open={journalOpen} onClose={closeJournal} entry={todayEntry} history={history} onSave={saveEntry} />
       <SettingsSheet

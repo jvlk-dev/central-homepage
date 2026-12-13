@@ -30,7 +30,9 @@ export function toUiEvents(serverEvents) {
       allDay: e.allDay,
       note: e.location || e.description || '',
       yearly: false,
-      readOnly: true,
+      readOnly: true, // cannot be edited here (changes happen in Nextcloud); deleting is possible unless it repeats
+      recurring: !!e.recurring,
+      remoteId: e.id, // the server's id, needed to delete it
     }
     const idFor = (first, key) => (first ? `${REMOTE_PREFIX}${e.id}` : `${REMOTE_PREFIX}${e.id}#${key}`)
 
@@ -60,3 +62,14 @@ export function toUiEvents(serverEvents) {
   }
   return out
 }
+
+/** The POST /api/calendar/events body for an event drafted in the editor (date + minutes in the device's time zone). */
+export function toCreatePayload(event) {
+  const base = { calendarId: event.calendarId.slice(REMOTE_PREFIX.length), title: event.title, description: event.note ?? '', allDay: !!event.allDay }
+  if (event.allDay) return { ...base, start: event.date, end: dateKey(addDays(parseKey(event.date), 1)) }
+  const day = parseKey(event.date)
+  const at = (minutes) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes).toISOString()
+  return { ...base, start: at(event.start), end: at(event.end) }
+}
+
+export const isRemoteCalendar = (calendarId) => calendarId.startsWith(REMOTE_PREFIX)

@@ -22,6 +22,16 @@ let calendarTimer = null
 
 export const calendarSnapshot = () => ({ configured: isCaldavConfigured(), ...calendar })
 
+/* Read and patch the cache, so a created or deleted event shows up before the follow-up sync finishes. */
+export const findCalendar = (id) => calendar.calendars.find((c) => c.id === id)
+export const findEvent = (id) => calendar.events.find((e) => e.id === id)
+export const cacheEvent = (event) => {
+  calendar.events = [...calendar.events.filter((e) => e.id !== event.id), event].sort((a, b) => a.start.localeCompare(b.start))
+}
+export const uncacheEvent = (id) => {
+  calendar.events = calendar.events.filter((e) => e.id !== id)
+}
+
 /**
  * Runs one sync. Concurrent callers share the request in flight, unless `fresh` is set (the configuration just changed):
  * then a new run is queued behind it so the result always reflects the latest settings.

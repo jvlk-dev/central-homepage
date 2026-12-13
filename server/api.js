@@ -5,9 +5,10 @@ import express from 'express'
 import multer from 'multer'
 import * as briefing from './briefing.js'
 import { db, ICONS_DIR, UPLOADS_DIR } from './db.js'
+import { CaldavError, createEvent, deleteObject } from './caldav.js'
 import { HttpError, bad, isObject } from './http.js'
-import { publicConfig, readConfig, updateConfig } from './integrations.js'
-import { calendarSnapshot, scheduleCalendarSync, scheduleFeedSync, syncCalendar } from './sync.js'
+import { isCaldavConfigured, publicConfig, readConfig, updateConfig } from './integrations.js'
+import { cacheEvent, calendarSnapshot, findCalendar, findEvent, scheduleCalendarSync, scheduleFeedSync, syncCalendar, uncacheEvent } from './sync.js'
 
 /* ---------- validation helpers ---------- */
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -213,14 +214,79 @@ api.put('/integrations', (req, res) => {
 })
 
 // Nextcloud calendar, synced server-side (see sync.js) and served from the cache
+// Server-side details (CalDAV addresses) stay on the server.
+const publicEvent = ({ href, ...event }) => event
+const publicCalendar = ({ url, ...calendar }) => calendar
+
 api.get('/calendar/events', (req, res) => {
-  const { events, ...status } = calendarSnapshot()
-  res.json({ ...status, events: eventsBetween(events, dateParam(req.query.from, 'from'), dateParam(req.query.to, 'to')) })
+  const { events, calendars, ...status } = calendarSnapshot()
+  res.json({ ...status, calendars: calendars.map(publicCalendar), events: eventsBetween(events, dateParam(req.query.from, 'from'), dateParam(req.query.to, 'to')).map(publicEvent) })
 })
 
 api.post('/calendar/sync', async (_req, res) => {
   const { events, calendars, ...status } = await syncCalendar()
   res.json({ ...status, calendars: calendars.length, events: events.length })
+})
+
+/** Validates a new event: all-day events take YYYY-MM-DD dates (end exclusive, default next day), timed ones ISO instants with a zone. */
+function eventInput(body) {
+  const title = str(body, 'title', { required: true })
+  const description = str(body, 'description', { max: 2000 }) ?? ''
+  const allDay = body.allDay === true
+
+  if (allDay) {
+    const start = pattern(body, 'start', DATE_RE, 'YYYY-MM-DD')
+    if (Number.isNaN(dayMs(start))) throw bad('"start" is not a real date')
+    const end = pattern(body, 'end', DATE_RE, 'YYYY-MM-DD', false) ?? new Date(dayMs(start) + DAY_MS).toISOString().slice(0, 10)
+    if (Number.isNaN(dayMs(end)) || end <= start || dayMs(end) - dayMs(start) > 366 * DAY_MS) throw bad('"end" must be after "start" and at most a year later')
+    return { title, description, allDay, start, end }
+  }
+
+  const instant = (field) => {
+    const v = str(body, field, { max: 40, required: true })
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v) || Number.isNaN(Date.parse(v))) throw bad(`"${field}" must be an ISO date-time with a time zone, e.g. 2026-12-24T18:00:00Z`)
+    return new Date(v)
+  }
+  const start = instant('start')
+  const end = instant('end')
+  if (end <= start || end - start > 366 * DAY_MS) throw bad('"end" must be after "start" and at most a year later')
+  return { title, description, allDay, start, end }
+}
+
+const caldavOr502 = async (work) => {
+  try {
+    return await work()
+  } catch (e) {
+    if (e instanceof CaldavError) throw new HttpError(502, e.message, true)
+    throw e
+  }
+}
+
+// Creates the event in Nextcloud (PUT <calendar>/<uuid>.ics) and returns it; the cache is patched at once, then a sync confirms it.
+api.post('/calendar/events', async (req, res) => {
+  const body = requireBody(req)
+  const input = eventInput(body)
+  const config = readConfig().caldav
+  if (!isCaldavConfigured(config)) throw new HttpError(409, 'Nextcloud is not connected. Set it up in Customize → Calendar integration.')
+  const id = str(body, 'calendarId', { required: true })
+  const calendar = findCalendar(id.startsWith('dav:') ? id.slice(4) : id)
+  if (!calendar) throw new HttpError(404, 'Unknown calendar. Sync Nextcloud first so its calendars are known.')
+  const event = await caldavOr502(() => createEvent(config, calendar, input))
+  cacheEvent(event)
+  syncCalendar({ fresh: true })
+  res.status(201).json(publicEvent(event))
+})
+
+// Deletes the event object in Nextcloud. Repeating events are refused: deleting one would delete the whole series.
+api.delete('/calendar/events/:id', async (req, res) => {
+  const event = findEvent(req.params.id)
+  if (!event) throw new HttpError(404, 'Event not found. It may already have been removed.')
+  if (event.recurring) throw new HttpError(409, 'This event repeats. Deleting it here would remove the whole series, so delete it in Nextcloud.')
+  const config = readConfig().caldav
+  await caldavOr502(() => deleteObject(config, findCalendar(event.calendarId), event.href))
+  uncacheEvent(event.id)
+  syncCalendar({ fresh: true })
+  res.status(204).end()
 })
 
 // Briefing items (news cards and server notices)
@@ -297,7 +363,7 @@ api.use((err, req, res, _next) => {
     status = tooBig ? 413 : 400
     if (tooBig) message = `Image is larger than ${(req.path === '/upload/icon' ? MAX_ICON : MAX_UPLOAD) / 1024 / 1024} MB`
   }
-  if (status >= 500) {
+  if (status >= 500 && !err.expose) {
     console.error(err)
     message = 'Internal server error'
   }

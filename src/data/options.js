@@ -15,6 +15,3 @@ export const BRIEFING_OPTIONS = [
   { key: 'maintenance', label: 'Server notices', hint: 'Server notices marked “Include in briefing”' },
   { key: 'news', label: 'Tech news', hint: 'Only the feed items you marked “Include in briefing”' },
 ]
-
-/** Created the first time an event is saved while no calendar exists yet. */
-export const DEFAULT_CALENDAR = { id: 'personal', label: 'Personal', color: '#86c9ad' }
