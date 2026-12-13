@@ -14,11 +14,14 @@ import ServerPulse from './components/ServerPulse'
 import SettingsSheet from './components/SettingsSheet'
 import Toasts from './components/Toasts'
 import TopBar from './components/TopBar'
-import { INITIAL_BLOCKS } from './data/mock'
-import { hydrateSettings, seedApps, seedCalendars, seedCountdowns, seedEvents, seedNewsPicks, seedTodos } from './data/seeds'
+import { DEFAULT_CALENDAR } from './data/options'
+import { useBriefing } from './hooks/useBriefing'
 import { useCentralData } from './hooks/useCentralData'
 import { useNow } from './hooks/useNow'
+import { useRemoteCalendar } from './hooks/useRemoteCalendar'
+import { useWeather } from './hooks/useWeather'
 import { remove, upsert } from './lib/collections'
+import { hydrateSettings } from './lib/settings'
 import { dateKey, periodOf, toHttpUrl, uid } from './lib/time'
 
 export default function App() {
@@ -29,11 +32,19 @@ export default function App() {
   const [blocks, setBlocks] = data.blocks
   const [journal, setJournal] = data.journal
   const [apps, setApps] = data.apps
-  const [calendars, setCalendars] = data.calendars
-  const [events, setEvents] = data.events
+  const [ownCalendars, setCalendars] = data.calendars // the user's own calendars and events (editable)
+  const [ownEvents, setEvents] = data.events
   const [countdowns, setCountdowns] = data.countdowns
   const [todos, setTodos] = data.todos
-  const [newsPicks, setNewsPicks] = data.newsPicks
+
+  // Everything the UI shows is own + synced from Nextcloud (read-only, fetched by the server).
+  const remote = useRemoteCalendar(today)
+  const events = useMemo(() => [...ownEvents, ...remote.events], [ownEvents, remote.events])
+  const calendars = useMemo(() => [...ownCalendars, ...remote.calendars], [ownCalendars, remote.calendars])
+  const briefing = useBriefing()
+  const weather = useWeather(settings.location)
+  const newsItems = useMemo(() => briefing.items.filter((i) => i.kind === 'news'), [briefing.items])
+  const serverNotices = useMemo(() => briefing.items.filter((i) => i.kind === 'server'), [briefing.items])
 
   const [blockEditor, setBlockEditor] = useState({ open: false, block: null })
   const [eventEditor, setEventEditor] = useState({ open: false, event: null })
@@ -123,10 +134,11 @@ export default function App() {
 
   /* ---------- calendar events ---------- */
   const openNewEvent = (date) =>
-    setEventEditor({ open: true, event: { id: '', title: '', calendarId: calendars[0]?.id ?? '', date, allDay: false, start: 9 * 60, end: 10 * 60, note: '', yearly: false } })
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: ownCalendars[0]?.id ?? DEFAULT_CALENDAR.id, date, allDay: false, start: 9 * 60, end: 10 * 60, note: '', yearly: false } })
   const closeEventEditor = useCallback(() => setEventEditor((e) => ({ ...e, open: false })), [])
 
   const saveEvent = (event) => {
+    if (!ownCalendars.some((c) => c.id === event.calendarId)) setCalendars((list) => [...list, DEFAULT_CALENDAR]) // first event ever: create the default calendar on demand
     setEvents((list) => upsert(list, event))
     closeEventEditor()
     notify({ title: eventEditor.event?.id ? 'Event updated' : 'Event added', body: event.title })
@@ -142,7 +154,7 @@ export default function App() {
     setCalendars((list) => remove(list, id))
     setEvents((list) => list.filter((e) => e.calendarId !== id))
   }
-  const eventCount = (calendarId) => events.filter((e) => e.calendarId === calendarId).length
+  const eventCount = (calendarId) => ownEvents.filter((e) => e.calendarId === calendarId).length
 
   /* ---------- countdowns ---------- */
   const closeCountdownEditor = useCallback(() => setCountdownEditor((e) => ({ ...e, open: false })), [])
@@ -177,14 +189,13 @@ export default function App() {
 
   const resetAll = () => {
     setSettings(hydrateSettings())
-    setBlocks(INITIAL_BLOCKS)
+    setBlocks([])
     setJournal({})
-    setApps(seedApps())
-    setCalendars(seedCalendars())
-    setEvents(seedEvents())
-    setCountdowns(seedCountdowns())
-    setTodos(seedTodos())
-    setNewsPicks(seedNewsPicks())
+    setApps([])
+    setCalendars([])
+    setEvents([])
+    setCountdowns([])
+    setTodos([])
     closeSettings()
     notify({ title: 'Everything reset' })
   }
@@ -209,7 +220,9 @@ export default function App() {
             events={events}
             calendars={calendars}
             todos={todos}
-            newsPicks={newsPicks}
+            briefingItems={briefing.items}
+            location={settings.location}
+            weather={weather}
             briefingPrefs={settings.briefing}
             journalEntry={todayEntry}
             onOpenJournal={() => setJournalOpen(true)}
@@ -225,7 +238,7 @@ export default function App() {
             </div>
             {widgets.calendar && (
               <div className="lg:col-span-7">
-                <CalendarPanel now={now} events={events} calendars={calendars} onAdd={openNewEvent} onEdit={(event) => setEventEditor({ open: true, event })} delay={0.16} />
+                <CalendarPanel now={now} events={events} calendars={calendars} syncError={remote.error} onAdd={openNewEvent} onEdit={(event) => setEventEditor({ open: true, event })} delay={0.16} />
               </div>
             )}
           </div>
@@ -236,12 +249,12 @@ export default function App() {
             <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
               {widgets.news && (
                 <div className={widgets.serverPulse ? 'lg:col-span-8' : 'lg:col-span-12'}>
-                  <NewsCard onAskAI={askAI} picks={newsPicks} onTogglePick={(id) => setNewsPicks((p) => ({ ...p, [id]: !p[id] }))} briefingNewsOn={settings.briefing.news} delay={0.24} />
+                  <NewsCard items={newsItems} onAskAI={askAI} onToggleTts={briefing.setIncluded} onDismiss={briefing.dismiss} onClear={() => briefing.clear('news')} onSetup={() => openSettings('settings-briefing-feed')} briefingNewsOn={settings.briefing.news} delay={0.24} />
                 </div>
               )}
               {widgets.serverPulse && (
                 <div className={`lg:self-start ${widgets.news ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
-                  <ServerPulse delay={0.28} />
+                  <ServerPulse notices={serverNotices} onDismiss={briefing.dismiss} onClear={() => briefing.clear('server')} delay={0.28} />
                 </div>
               )}
             </div>
@@ -252,7 +265,7 @@ export default function App() {
       <Toasts toasts={toasts} />
 
       <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
-      <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={calendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
+      <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={ownCalendars.length ? ownCalendars : [DEFAULT_CALENDAR]} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
       <CountdownEditor open={countdownEditor.open} countdown={countdownEditor.countdown} events={events} now={now} onClose={closeCountdownEditor} onSave={saveCountdown} onDelete={deleteCountdown} />
       <JournalSheet open={journalOpen} onClose={closeJournal} entry={todayEntry} history={history} onSave={saveEntry} />
       <SettingsSheet
@@ -263,10 +276,11 @@ export default function App() {
         update={updateSettings}
         apps={apps}
         setApps={setApps}
-        calendars={calendars}
+        calendars={ownCalendars}
         setCalendars={setCalendars}
         eventCount={eventCount}
         onDeleteCalendar={deleteCalendar}
+        onCalendarSynced={remote.reload}
         onReset={resetAll}
       />
     </div>

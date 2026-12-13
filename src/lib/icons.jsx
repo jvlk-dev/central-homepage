@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Activity, Bookmark, BookOpen, Bot, Box, Boxes, Bug, Calendar, Camera, Cast, Clapperboard, Cloud, Code, Container, Cpu, Database, Download,
   Dumbbell, FileText, Film, FlaskConical, Folder, Gamepad2, Gauge, GitBranch, Globe, HardDrive, Heart, House, Image, KeyRound, Layers, Library,
@@ -5,7 +6,7 @@ import {
   Server, Settings, Shield, ShoppingCart, Sparkles, Star, Terminal, Tv, Wallet, Wifi, Wrench, Zap,
 } from 'lucide-react'
 
-/** Icon identifiers a user can pick for a QuickLaunch app. Stored as the string key. */
+/** Icon identifiers a user can pick for a QuickLaunch app. Stored as the string key (or as an uploaded image URL, see isIconUrl). */
 export const ICONS = {
   cloud: Cloud,
   sparkles: Sparkles,
@@ -73,8 +74,19 @@ export const ICONS = {
 
 export const ICON_IDS = Object.keys(ICONS)
 
-/** Renders a registry icon by identifier; unknown identifiers fall back to a generic link icon. */
-export function AppIcon({ name, ...props }) {
+/** An app's `icon` is either a Lucide key from ICONS or the URL of an uploaded image (/uploads/icons/...). */
+export const isIconUrl = (icon) => typeof icon === 'string' && (icon.startsWith('/') || icon.startsWith('http://') || icon.startsWith('https://'))
+
+/**
+ * Renders a registry icon by identifier, or an uploaded image when `name` is a URL. Unknown identifiers and images that fail to load
+ * fall back to a generic link icon. Uploaded images are drawn in full colour, sized a little larger than line icons.
+ */
+export function AppIcon({ name, size = 20, strokeWidth, ...props }) {
+  const [broken, setBroken] = useState(null)
+  if (isIconUrl(name) && broken !== name) {
+    const px = Math.round(size * 1.15)
+    return <img src={name} alt="" width={px} height={px} draggable={false} onError={() => setBroken(name)} className="object-contain" style={{ width: px, height: px }} />
+  }
   const Icon = ICONS[name] ?? Link
-  return <Icon {...props} />
+  return <Icon size={size} strokeWidth={strokeWidth} {...props} />
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Repeat } from 'lucide-react'
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Cloud, CloudOff, Repeat } from 'lucide-react'
 import Card from './Card'
 import { eventsOn, monthGrid, timeLabel, upcoming } from '../lib/events'
 import { ROW_HEIGHT } from '../lib/layout'
@@ -12,12 +12,13 @@ const FALLBACK = '#9aa8f5'
 function EventCard({ event, calendar, dateLabel, onClick }) {
   const color = calendar?.color ?? FALLBACK
   return (
-    <motion.button layout type="button" onClick={onClick} whileHover={{ x: 2 }} className="flex w-full items-stretch gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3 text-left transition-colors hover:bg-white/[0.05]">
+    <motion.button layout type="button" onClick={event.readOnly ? undefined : onClick} whileHover={event.readOnly ? undefined : { x: 2 }} title={event.readOnly ? 'Synced from Nextcloud (read-only)' : undefined} className={`flex w-full items-stretch gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3 text-left transition-colors ${event.readOnly ? 'cursor-default' : 'hover:bg-white/[0.05]'}`}>
       <span className="w-1 shrink-0 rounded-full" style={{ backgroundColor: color }} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 truncate text-sm font-medium text-zinc-100">
           {event.title}
           {event.yearly && <Repeat size={11} className="shrink-0 text-zinc-600" aria-label="Repeats yearly" />}
+          {event.readOnly && <Cloud size={11} className="shrink-0 text-zinc-600" aria-label="Synced from Nextcloud" />}
         </p>
         {event.note && <p className="mt-0.5 truncate text-xs text-zinc-500">{event.note}</p>}
       </div>
@@ -35,7 +36,7 @@ function EventCard({ event, calendar, dateLabel, onClick }) {
 }
 
 /** Month calendar with calendar tabs and a day agenda. Fills the same fixed height as the timeline. */
-export default function CalendarPanel({ now, events, calendars, onAdd, onEdit, delay }) {
+export default function CalendarPanel({ now, events, calendars, syncError, onAdd, onEdit, delay }) {
   const todayKey = dateKey(now)
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1))
   const [selected, setSelected] = useState(todayKey)
@@ -109,6 +110,13 @@ export default function CalendarPanel({ now, events, calendars, onAdd, onEdit, d
         })}
       </div>
 
+      {syncError && (
+        <p className="mb-3 flex items-start gap-2 rounded-xl border border-gold/20 bg-gold/[0.06] px-3 py-2 text-xs text-gold">
+          <CloudOff size={13} className="mt-px shrink-0" />
+          <span>Nextcloud sync failed: {syncError}</span>
+        </p>
+      )}
+
       <p className="mb-2 text-sm font-medium text-zinc-300">{fmtMonthYear(month)}</p>
       <div className="grid grid-cols-7 text-center text-[10px] uppercase tracking-wider text-zinc-600">
         {WEEKDAYS.map((d) => (
@@ -148,7 +156,7 @@ export default function CalendarPanel({ now, events, calendars, onAdd, onEdit, d
         <div className="max-h-72 min-h-0 space-y-2 overflow-y-auto overscroll-contain pr-1 lg:max-h-none lg:flex-1">
           {dayEvents.length === 0 && (
             <div className="rounded-2xl border border-dashed border-white/10 px-4 py-5 text-center">
-              <p className="text-sm text-zinc-500">Nothing planned.</p>
+              <p className="text-sm text-zinc-500">No calendar events</p>
               <button onClick={() => onAdd(selected)} className="mt-1 text-xs text-accent hover:underline">
                 Add an event
               </button>

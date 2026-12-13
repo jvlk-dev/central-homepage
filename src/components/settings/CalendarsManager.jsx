@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import ColorPicker from '../ColorPicker'
-import { SWATCHES } from '../../data/mock'
+import { SWATCHES } from '../../data/options'
 import { uid } from '../../lib/time'
 
 /** Rename calendars, recolour their tags, add new ones, or delete them together with their events. */
@@ -25,6 +25,7 @@ export default function CalendarsManager({ calendars, eventCount, onChange, onDe
 
   return (
     <div className="space-y-2">
+      {calendars.length === 0 && <p className="rounded-xl border border-dashed border-white/10 px-4 py-4 text-center text-xs text-zinc-600">No calendars yet. One is created when you add your first event, or add your own below.</p>}
       {calendars.map((c) => (
         <div key={c.id} className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-2">
           <div className="flex items-center gap-2">
@@ -42,7 +43,7 @@ export default function CalendarsManager({ calendars, eventCount, onChange, onDe
                 </button>
               </div>
             ) : (
-              <button type="button" aria-label={`Delete ${c.label}`} disabled={calendars.length <= 1} title={calendars.length <= 1 ? 'Keep at least one calendar' : `Delete ${c.label}`} onClick={() => setConfirm(c.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition-colors hover:bg-blush/15 hover:text-blush disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-zinc-500">
+              <button type="button" aria-label={`Delete ${c.label}`} title={`Delete ${c.label}`} onClick={() => setConfirm(c.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-zinc-500 transition-colors hover:bg-blush/15 hover:text-blush">
                 <Trash2 size={14} />
               </button>
             )}

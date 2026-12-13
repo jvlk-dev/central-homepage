@@ -3,25 +3,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import express from 'express'
 import multer from 'multer'
-import { db, UPLOADS_DIR } from './db.js'
-
-/** Thrown from validators and handlers; the error middleware turns it into a JSON response. */
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
-
-const bad = (message) => new HttpError(400, message)
+import * as briefing from './briefing.js'
+import { db, ICONS_DIR, UPLOADS_DIR } from './db.js'
+import { HttpError, bad, isObject } from './http.js'
+import { publicConfig, readConfig, updateConfig } from './integrations.js'
+import { calendarSnapshot, scheduleCalendarSync, scheduleFeedSync, syncCalendar } from './sync.js'
 
 /* ---------- validation helpers ---------- */
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/
-const LOCAL_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
 const KEY_RE = /^[\w.-]{1,64}$/
-
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 function str(body, field, { max = 200, required = false } = {}) {
   const v = body[field]
@@ -61,19 +52,21 @@ const sql = {
     ON CONFLICT(id) DO UPDATE SET title = excluded.title, start_time = excluded.start_time, end_time = excluded.end_time,
       category = excluded.category, is_completed = excluded.is_completed, date = excluded.date`),
   deleteBlock: db.prepare('DELETE FROM schedule_blocks WHERE id = ?'),
-
-  allCountdowns: db.prepare('SELECT * FROM countdowns ORDER BY rowid'), // upserts keep the rowid, so creation order is stable
-  countdownById: db.prepare('SELECT * FROM countdowns WHERE id = ?'),
-  upsertCountdown: db.prepare(`
-    INSERT INTO countdowns (id, title, target_date, linked_event_id) VALUES (@id, @title, @target_date, @linked_event_id)
-    ON CONFLICT(id) DO UPDATE SET title = excluded.title, target_date = excluded.target_date, linked_event_id = excluded.linked_event_id`),
-  deleteCountdown: db.prepare('DELETE FROM countdowns WHERE id = ?'),
 }
 
-const readSettings = () => Object.fromEntries(sql.allSettings.all().map(({ key, value }) => [key, JSON.parse(value)]))
+// Integration credentials have their own write-only endpoints (/integrations); the generic document store never exposes them.
+const PRIVATE_KEYS = new Set(['integrations'])
+
+const readSettings = () =>
+  Object.fromEntries(
+    sql.allSettings
+      .all()
+      .filter(({ key }) => !PRIVATE_KEYS.has(key))
+      .map(({ key, value }) => [key, JSON.parse(value)]),
+  )
 
 /* ---------- uploads ---------- */
-// SVG is deliberately excluded: served from our own origin it could carry script.
+// Wallpapers: SVG is deliberately excluded, served from our own origin it could carry script.
 const IMAGE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' }
 const MAX_UPLOAD = 15 * 1024 * 1024
 
@@ -94,6 +87,72 @@ function pruneWallpapers(keep) {
   }
 }
 
+// App icons: PNG, WebP or SVG. The type is decided from the file content, not from what the browser claims.
+const MAX_ICON = 1024 * 1024
+const ICON_BAD_SVG = /<script|<foreignObject|<iframe|<object|<embed|<!ENTITY|\son[a-z]+\s*=|javascript:/i
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+function sniffIcon(buf) {
+  if (buf.length > 8 && buf.subarray(0, 8).equals(PNG_MAGIC)) return '.png'
+  if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return '.webp'
+  const head = buf.toString('utf8', 0, 4096)
+  if (/<svg[\s>]/i.test(head)) {
+    if (ICON_BAD_SVG.test(buf.toString('utf8'))) throw bad('That SVG contains scripts or external entities, so it was rejected')
+    return '.svg'
+  }
+  return null
+}
+
+const iconUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ICON, files: 1 } })
+
+/** Icons that no QuickLaunch app references any more are deleted (after an hour, so an upload that is still being edited survives). */
+function pruneIcons(apps) {
+  if (!Array.isArray(apps)) return
+  const used = new Set(apps.map((a) => (typeof a?.icon === 'string' ? path.posix.basename(a.icon) : '')))
+  const cutoff = Date.now() - 3600_000
+  for (const name of fs.readdirSync(ICONS_DIR)) {
+    const file = path.join(ICONS_DIR, name)
+    if (!used.has(name) && fs.statSync(file).mtimeMs < cutoff) fs.rm(file, { force: true }, () => {})
+  }
+}
+
+/* ---------- integrations ---------- */
+const sameSecret = (a, b) => {
+  const hash = (v) => crypto.createHash('sha256').update(v).digest()
+  return crypto.timingSafeEqual(hash(a), hash(b))
+}
+
+/** Writes to /briefing from outside (n8n) must carry the webhook token configured in Customize. */
+function requireWebhookToken(req, _res, next) {
+  const expected = readConfig().briefing.token
+  if (!expected) throw new HttpError(403, 'The briefing webhook is disabled. Set a webhook token in Customize → Integrations first.')
+  const given = /^Bearer\s+(.+)$/i.exec(req.get('authorization') ?? '')?.[1] ?? req.get('x-briefing-token') ?? ''
+  if (!given || !sameSecret(given.trim(), expected)) throw new HttpError(401, 'Missing or invalid webhook token. Send "Authorization: Bearer <token>".')
+  next()
+}
+
+const DAY_MS = 86_400_000
+const dayMs = (key) => Date.parse(`${key}T00:00:00Z`)
+
+function dateParam(value, name) {
+  if (value === undefined) return null
+  if (typeof value !== 'string' || !DATE_RE.test(value) || Number.isNaN(dayMs(value))) throw bad(`Query parameter "${name}" must be YYYY-MM-DD`)
+  return value
+}
+
+/** Events overlapping the inclusive day range [from, to] (UTC days). Defaults to the next seven days. */
+function eventsBetween(events, from, to) {
+  const today = Math.floor(Date.now() / DAY_MS) * DAY_MS
+  const fromMs = from ? dayMs(from) : today
+  const toMs = (to ? dayMs(to) : fromMs + 7 * DAY_MS) + DAY_MS
+  if (toMs <= fromMs || toMs - fromMs > 93 * DAY_MS) throw bad('"to" must not be before "from", and the range may span at most 92 days')
+  return events.filter((e) => {
+    const s = e.allDay ? dayMs(e.start) : Date.parse(e.start)
+    const end = e.allDay ? dayMs(e.end) : Date.parse(e.end)
+    return s < toMs && Math.max(end, s + 1) > fromMs
+  })
+}
+
 /* ---------- routes ---------- */
 export const api = express.Router()
 
@@ -111,12 +170,25 @@ api.post('/upload/wallpaper', upload.single('file'), (req, res) => {
   res.status(201).json({ url: `/uploads/${req.file.filename}` })
 })
 
-// Settings: one JSON document per top-level key (settings, apps, calendars, ...)
+// QuickLaunch icon upload (multipart, field "file"): PNG, WebP or SVG up to 1 MB, stored in data/uploads/icons/
+api.post('/upload/icon', iconUpload.single('file'), async (req, res) => {
+  if (!req.file) throw bad('Attach an image as the "file" form field')
+  const ext = sniffIcon(req.file.buffer)
+  if (!ext) throw bad('Icons must be PNG, SVG or WebP images')
+  const name = `icon-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`
+  await fs.promises.writeFile(path.join(ICONS_DIR, name), req.file.buffer)
+  res.status(201).json({ url: `/uploads/icons/${name}` })
+})
+
+// Settings: one JSON document per top-level key (settings, apps, calendars, countdowns, ...)
 api.get('/settings', (_req, res) => res.json(readSettings()))
 
 api.post('/settings', (req, res) => {
   const entries = Object.entries(requireBody(req))
-  for (const [key] of entries) if (!KEY_RE.test(key)) throw bad(`Invalid settings key "${key}"`)
+  for (const [key] of entries) {
+    if (!KEY_RE.test(key)) throw bad(`Invalid settings key "${key}"`)
+    if (PRIVATE_KEYS.has(key)) throw bad(`"${key}" is managed through /api/${key}`)
+  }
   db.transaction(() => {
     for (const [key, value] of entries) {
       // null deletes the key so it falls back to the client default
@@ -124,7 +196,66 @@ api.post('/settings', (req, res) => {
       else sql.upsertSetting.run(key, JSON.stringify(value))
     }
   })()
+  const apps = entries.find(([key]) => key === 'apps')
+  if (apps) pruneIcons(apps[1])
   res.json(readSettings())
+})
+
+// Integration credentials: secrets are accepted but never returned (only "hasPassword" / "hasToken")
+api.get('/integrations', (_req, res) => res.json(publicConfig()))
+
+api.put('/integrations', (req, res) => {
+  const body = requireBody(req)
+  updateConfig(body)
+  if (body.caldav !== undefined) scheduleCalendarSync()
+  if (body.briefing?.rssFeeds !== undefined) scheduleFeedSync()
+  res.json(publicConfig())
+})
+
+// Nextcloud calendar, synced server-side (see sync.js) and served from the cache
+api.get('/calendar/events', (req, res) => {
+  const { events, ...status } = calendarSnapshot()
+  res.json({ ...status, events: eventsBetween(events, dateParam(req.query.from, 'from'), dateParam(req.query.to, 'to')) })
+})
+
+api.post('/calendar/sync', async (_req, res) => {
+  const { events, calendars, ...status } = await syncCalendar()
+  res.json({ ...status, calendars: calendars.length, events: events.length })
+})
+
+// Briefing items (news cards and server notices)
+api.get('/briefing', (_req, res) => res.json(briefing.listActive()))
+
+api.post('/briefing', requireWebhookToken, (req, res) => {
+  if (Array.isArray(req.body)) {
+    if (req.body.length === 0 || req.body.length > 50) throw bad('Send between 1 and 50 items per request')
+    const rows = req.body.map(briefing.parseItem) // validate everything before storing anything
+    const results = db.transaction(() => rows.map(briefing.addItem))()
+    res.json({ created: results.filter((r) => r.created).length, items: results.map((r) => r.item).filter(Boolean) })
+    return
+  }
+  const { item, created } = briefing.addItem(briefing.parseItem(req.body))
+  if (!item) res.json({ ignored: true, reason: 'This URL was dismissed earlier' })
+  else res.status(created ? 201 : 200).json(item)
+})
+
+api.patch('/briefing/:id', (req, res) => {
+  const item = briefing.setIncludeInTts(req.params.id, requireBody(req).include_in_tts)
+  if (!item) throw new HttpError(404, 'Not found')
+  res.json(item)
+})
+
+api.delete('/briefing/:id', (req, res) => {
+  briefing.dismiss(req.params.id)
+  res.status(204).end()
+})
+
+// Clears every card, or only one kind with ?kind=news|server
+api.delete('/briefing', (req, res) => {
+  const { kind } = req.query
+  if (kind !== undefined && kind !== 'news' && kind !== 'server') throw bad('"kind" must be news or server')
+  briefing.clear(kind)
+  res.status(204).end()
 })
 
 // Schedule blocks
@@ -155,37 +286,16 @@ api.delete('/schedule/:id', (req, res) => {
   res.status(204).end()
 })
 
-// Countdowns
-api.get('/countdowns', (_req, res) => res.json(sql.allCountdowns.all()))
-
-api.post('/countdowns', (req, res) => {
-  const body = requireBody(req)
-  const countdown = {
-    id: str(body, 'id', { max: 64 }) ?? crypto.randomUUID(),
-    title: str(body, 'title') ?? '', // optional for event-bound countdowns (they fall back to the event title)
-    target_date: pattern(body, 'target_date', LOCAL_DATETIME_RE, 'YYYY-MM-DDTHH:MM', false),
-    linked_event_id: str(body, 'linked_event_id', { max: 64 }),
-  }
-  if (!countdown.target_date && !countdown.linked_event_id) throw bad('Provide "target_date" or "linked_event_id"')
-  sql.upsertCountdown.run(countdown)
-  res.json(sql.countdownById.get(countdown.id))
-})
-
-api.delete('/countdowns/:id', (req, res) => {
-  sql.deleteCountdown.run(req.params.id)
-  res.status(204).end()
-})
-
 api.use((_req, _res, next) => next(new HttpError(404, 'Not found')))
 
 // Express identifies error handlers by their four parameters.
-api.use((err, _req, res, _next) => {
+api.use((err, req, res, _next) => {
   let status = err.status ?? err.statusCode ?? 500
   let message = err.message
   if (err instanceof multer.MulterError) {
     const tooBig = err.code === 'LIMIT_FILE_SIZE'
     status = tooBig ? 413 : 400
-    if (tooBig) message = `Image is larger than ${MAX_UPLOAD / 1024 / 1024} MB`
+    if (tooBig) message = `Image is larger than ${(req.path === '/upload/icon' ? MAX_ICON : MAX_UPLOAD) / 1024 / 1024} MB`
   }
   if (status >= 500) {
     console.error(err)

@@ -1,5 +1,5 @@
 import { Ban, Check } from 'lucide-react'
-import { SWATCHES } from '../data/mock'
+import { SWATCHES } from '../data/options'
 
 /** Muted preset swatches + a custom colour input. `allowNone` adds a "no colour" choice (value ''). */
 export default function ColorPicker({ value, onChange, allowNone = false }) {

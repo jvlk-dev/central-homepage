@@ -29,7 +29,7 @@ async function request(path, { method = 'GET', body, form, timeout = 8000 } = {}
   return res.status === 204 ? null : res.json()
 }
 
-/* ---------- settings (apps, calendars, preferences) ---------- */
+/* ---------- settings (apps, calendars, countdowns, preferences) ---------- */
 let settingsRequest = null
 /** Several hooks ask for the settings document on mount; they share one request. */
 export function fetchSettings() {
@@ -50,6 +50,39 @@ export async function uploadWallpaper(file) {
   return url
 }
 
+/* ---------- QuickLaunch icons ---------- */
+export const ICON_MAX_BYTES = 1024 * 1024
+export const ICON_ACCEPT = 'image/png,image/svg+xml,image/webp'
+
+export async function uploadIcon(file) {
+  const form = new FormData()
+  form.append('file', file)
+  const { url } = await request('/api/upload/icon', { method: 'POST', form, timeout: 30_000 })
+  return url
+}
+
+/* ---------- integrations (credentials are write-only: the server only reports whether a secret is set) ---------- */
+export const integrationsApi = {
+  get: () => request('/api/integrations'),
+  save: (patch) => request('/api/integrations', { method: 'PUT', body: patch }),
+}
+
+/* ---------- Nextcloud calendar, synced by the server ---------- */
+export const calendarApi = {
+  /** { configured, syncedAt, error, warnings, calendars: [{ id, label, color }], events: [...] } for the inclusive UTC day range. */
+  events: (from, to) => request(`/api/calendar/events?from=${from}&to=${to}`),
+  /** Syncs now and reports the outcome: { configured, syncedAt, error, warnings, calendars: n, events: n }. */
+  sync: () => request('/api/calendar/sync', { method: 'POST', timeout: 60_000 }),
+}
+
+/* ---------- briefing items (news cards + server notices pushed by n8n or imported from RSS) ---------- */
+export const briefingApi = {
+  list: () => request('/api/briefing'),
+  setTts: (id, include) => request(`/api/briefing/${encodeURIComponent(id)}`, { method: 'PATCH', body: { include_in_tts: include } }),
+  dismiss: (id) => request(`/api/briefing/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  clear: (kind) => request(`/api/briefing?kind=${kind}`, { method: 'DELETE' }),
+}
+
 /* ---------- schedule blocks: { id, title, start (min), dur (min), type, done } <-> schedule_blocks rows ---------- */
 const pad = (n) => String(n).padStart(2, '0')
 const toHHMM = (min) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}` // 1440 -> "24:00"
@@ -67,22 +100,4 @@ export const scheduleApi = {
   save: (block, date) => request('/api/schedule', { method: 'POST', body: blockToRow(block, date) }),
   remove: (id) => request(`/api/schedule/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   fingerprint: (block) => JSON.stringify(blockToRow(block, '')),
-}
-
-/* ---------- countdowns: { id, label, mode, eventId | target } <-> countdowns rows ---------- */
-const countdownToRow = (c) => ({
-  id: c.id,
-  title: c.label ?? '',
-  target_date: c.mode === 'custom' ? c.target : null,
-  linked_event_id: c.mode === 'event' ? c.eventId : null,
-})
-
-const countdownFromRow = (r) =>
-  r.linked_event_id ? { id: r.id, label: r.title, mode: 'event', eventId: r.linked_event_id } : { id: r.id, label: r.title, mode: 'custom', target: r.target_date }
-
-export const countdownsApi = {
-  load: async () => (await request('/api/countdowns')).map(countdownFromRow),
-  save: (countdown) => request('/api/countdowns', { method: 'POST', body: countdownToRow(countdown) }),
-  remove: (id) => request(`/api/countdowns/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  fingerprint: (countdown) => JSON.stringify(countdownToRow(countdown)),
 }

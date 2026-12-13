@@ -46,7 +46,7 @@ export default function NextUp({ now, schedule, done, total }) {
           </div>
         </motion.div>
       ) : (
-        <p className="relative mt-3 text-sm text-zinc-400">Nothing else is scheduled today. Enjoy the open space.</p>
+        <p className="relative mt-3 text-sm text-zinc-400">Nothing scheduled today.</p>
       )}
 
       {next && current && (
@@ -58,6 +58,7 @@ export default function NextUp({ now, schedule, done, total }) {
         </p>
       )}
 
+      {total > 0 && (
       <div className="relative mt-4 flex items-center gap-3">
         <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
           <motion.div className="h-full rounded-full bg-gradient-to-r from-accent/70 to-sage/80" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }} />
@@ -66,6 +67,7 @@ export default function NextUp({ now, schedule, done, total }) {
           {done}/{total} tasks
         </span>
       </div>
+      )}
     </div>
   )
 }

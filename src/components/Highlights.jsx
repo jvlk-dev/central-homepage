@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Cake, CalendarHeart, ListTodo, Plus, Wrench } from 'lucide-react'
 import CheckCircle from './CheckCircle'
-import { MAINTENANCE } from '../data/mock'
 import { eventsOn } from '../lib/events'
 import { dateKey } from '../lib/time'
 
@@ -29,13 +28,13 @@ function Row({ icon: Icon, tint, title, meta, tag, tagColor, leading, muted }) {
   )
 }
 
-/** Scrollable list of the day highlights: milestones, the server notice and to-dos. */
-export default function Highlights({ now, events, calendars, todos, onToggleTodo, onAddTodo, onClearDone }) {
+/** Scrollable list of the day highlights: all-day milestones, server notices and to-dos. */
+export default function Highlights({ now, events, calendars, notices, todos, onToggleTodo, onAddTodo, onClearDone }) {
   const [draft, setDraft] = useState('')
   const milestones = eventsOn(events, dateKey(now)).filter((e) => e.allDay)
   const open = todos.filter((t) => !t.done)
   const finished = todos.length - open.length
-  const count = milestones.length + 1 + open.length
+  const count = milestones.length + notices.length + open.length
 
   const submit = (e) => {
     e.preventDefault()
@@ -61,7 +60,9 @@ export default function Highlights({ now, events, calendars, todos, onToggleTodo
             return <Row key={e.id} icon={BIRTHDAY.test(e.title) ? Cake : CalendarHeart} tint={color} title={e.title} meta={e.note || 'All day'} tag={cal?.label} tagColor={color} />
           })}
 
-          <Row key="maintenance" icon={Wrench} tint="#e2bd7c" title={MAINTENANCE.title} meta={MAINTENANCE.source} tag="Notice" tagColor="#e2bd7c" />
+          {notices.map((n) => (
+            <Row key={n.id} icon={Wrench} tint="#e2bd7c" title={n.title} meta={n.source || n.summary} tag="Notice" tagColor="#e2bd7c" />
+          ))}
 
           {todos.map((t) => (
             <Row
@@ -74,9 +75,9 @@ export default function Highlights({ now, events, calendars, todos, onToggleTodo
             />
           ))}
         </AnimatePresence>
-        {todos.length === 0 && (
+        {milestones.length + notices.length + todos.length === 0 && (
           <li className="flex items-center gap-2 px-2.5 py-3 text-xs text-zinc-600">
-            <ListTodo size={13} /> No to-dos yet. Add one below.
+            <ListTodo size={13} /> No highlights for today. Add a to-do below.
           </li>
         )}
       </ul>

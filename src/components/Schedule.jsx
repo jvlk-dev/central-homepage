@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarClock, Dumbbell, LocateFixed, Plus } from 'lucide-react'
 import Card, { CardHeader } from './Card'
 import CheckCircle from './CheckCircle'
-import { BLOCK_TYPES } from '../data/mock'
+import { BLOCK_TYPES } from '../data/options'
 import { ROW_HEIGHT } from '../lib/layout'
 import { DAY_END, DAY_START, fmtTime, minutesOf } from '../lib/time'
 
@@ -83,17 +83,21 @@ export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }
         }
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-        <span className="chip">
-          {done}/{blocks.length} done
-        </span>
-        {workoutMins > 0 && (
+      {blocks.length === 0 ? (
+        <p className="mb-3 rounded-xl border border-dashed border-white/10 px-3.5 py-2.5 text-xs text-zinc-500">No blocks scheduled for today. Tap a time slot to add one.</p>
+      ) : (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
           <span className="chip">
-            <Dumbbell size={12} className="text-gold" />
-            {workoutMins} min workout
+            {done}/{blocks.length} done
           </span>
-        )}
-      </div>
+          {workoutMins > 0 && (
+            <span className="chip">
+              <Dumbbell size={12} className="text-gold" />
+              {workoutMins} min workout
+            </span>
+          )}
+        </div>
+      )}
 
       <div ref={scroller} className="relative -mx-2 h-[480px] min-h-0 overflow-y-auto overscroll-contain rounded-2xl px-2 lg:h-auto lg:flex-1">
         <div className="relative" style={{ height: SLOTS.length * SLOT_H }}>

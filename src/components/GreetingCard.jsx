@@ -6,7 +6,6 @@ import BriefingPlayer from './BriefingPlayer'
 import Highlights from './Highlights'
 import NextUp from './NextUp'
 import SolarWeather from './SolarWeather'
-import { MAINTENANCE, NEWS, WEATHER } from '../data/mock'
 import { GREETING, buildBriefing } from '../lib/briefing'
 import { resolveSchedule } from '../lib/nextUp'
 import { solarState } from '../lib/solar'
@@ -19,17 +18,17 @@ const SUBTITLE = {
 }
 const MOODS = { 1: 'Drained', 2: 'Low', 3: 'Okay', 4: 'Good', 5: 'Great' }
 
-/** Full-width hero: greeting, Prague daylight + weather, audio briefing, next-up banner and day highlights. */
-export default function GreetingCard({ now, period, blocks, events, calendars, todos, newsPicks, briefingPrefs, journalEntry, onOpenJournal, onToggleTodo, onAddTodo, onClearDone, notify }) {
+/** Full-width hero: greeting, daylight + live weather, audio briefing, next-up banner and day highlights. */
+export default function GreetingCard({ now, period, blocks, events, calendars, todos, briefingItems, location, weather, briefingPrefs, journalEntry, onOpenJournal, onToggleTodo, onAddTodo, onClearDone, notify }) {
   const today = dateKey(now)
-  const isDay = solarState(now).isDay
+  const isDay = solarState(now, location).isDay
   const Orb = isDay ? Sun : Moon
 
   // Keyed on the date (not `now`) so the script is not rebuilt every second.
   const segments = useMemo(
-    () => buildBriefing({ period, now: new Date(), prefs: briefingPrefs, events, todos, news: NEWS, picks: newsPicks, weather: WEATHER, maintenance: MAINTENANCE }),
+    () => buildBriefing({ period, now: new Date(), prefs: briefingPrefs, events, todos, items: briefingItems, weather: weather.weather, location }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [period, today, briefingPrefs, events, todos, newsPicks],
+    [period, today, briefingPrefs, events, todos, briefingItems, weather.weather, location],
   )
 
   const schedule = resolveSchedule(now, blocks, events, calendars)
@@ -53,7 +52,7 @@ export default function GreetingCard({ now, period, blocks, events, calendars, t
             </div>
           </motion.div>
 
-          <SolarWeather now={now} />
+          <SolarWeather now={now} location={location} weather={weather} />
           <BriefingPlayer segments={segments} notify={notify} />
 
           {period === 'evening' && (
@@ -82,7 +81,7 @@ export default function GreetingCard({ now, period, blocks, events, calendars, t
 
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
           <NextUp now={now} schedule={schedule} done={done} total={blocks.length} />
-          <Highlights now={now} events={events} calendars={calendars} todos={todos} onToggleTodo={onToggleTodo} onAddTodo={onAddTodo} onClearDone={onClearDone} />
+          <Highlights now={now} events={events} calendars={calendars} notices={briefingItems.filter((i) => i.kind === 'server')} todos={todos} onToggleTodo={onToggleTodo} onAddTodo={onAddTodo} onClearDone={onClearDone} />
         </div>
       </div>
     </Card>

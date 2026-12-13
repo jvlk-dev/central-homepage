@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Check, Trash2 } from 'lucide-react'
 import Sheet from './Sheet'
 import CheckCircle from './CheckCircle'
-import { BLOCK_TYPES } from '../data/mock'
+import { BLOCK_TYPES } from '../data/options'
 import { DAY_END, DAY_START, fmtTime } from '../lib/time'
 
 const STARTS = Array.from({ length: (DAY_END - DAY_START) / 30 }, (_, i) => DAY_START + i * 30)

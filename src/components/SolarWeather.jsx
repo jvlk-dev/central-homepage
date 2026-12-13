@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion'
-import { CloudSun, Moon, Sun, Sunrise, Sunset } from 'lucide-react'
-import { WEATHER } from '../data/mock'
-import { PRAGUE, fmtPragueTime, solarState } from '../lib/solar'
+import { CloudOff, Moon, Sun, Sunrise, Sunset } from 'lucide-react'
+import { fmtLocationTime, solarState } from '../lib/solar'
 import { fmtSpan } from '../lib/time'
+import { describeWeather } from '../lib/weather'
 
 // Quadratic arc across the tile; the sun rides it from sunrise to sunset.
 const P0 = [12, 62]
@@ -12,9 +12,32 @@ const along = (t) => [0, 1].map((i) => (1 - t) ** 2 * P0[i] + 2 * (1 - t) * t * 
 // Control point of the sub-curve from the start of the arc to t (de Casteljau).
 const subControl = (t) => [0, 1].map((i) => P0[i] + t * (C[i] - P0[i]))
 
-/** Day/night indicator from Prague daylight hours + a subtle weather badge. */
-export default function SolarWeather({ now }) {
-  const s = solarState(now)
+const badge = 'inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-400'
+
+function WeatherBadge({ location, weather, status }) {
+  if (weather) {
+    const { label, Icon } = describeWeather(weather.code, weather.isDay)
+    return (
+      <span className={badge} title={`High ${weather.high}° · Low ${weather.low}° · Wind ${weather.wind} km/h`}>
+        <Icon size={13} className="text-mist" />
+        {location.name} · {weather.temp}°C · {label}
+      </span>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <span className={badge}>
+        <CloudOff size={13} className="text-zinc-500" />
+        Weather unavailable
+      </span>
+    )
+  }
+  return <span className={`${badge} animate-pulse`}>Loading weather…</span>
+}
+
+/** Day/night indicator from the location's real sunrise and sunset + a live Open-Meteo weather badge. */
+export default function SolarWeather({ now, location, weather: { weather, status } }) {
+  const s = solarState(now, location)
   const [x, y] = along(s.isDay ? s.progress : 0.5)
   const Orb = s.isDay ? Sun : Moon
   const until = fmtSpan(s.nextChange - now)
@@ -24,12 +47,9 @@ export default function SolarWeather({ now }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-sm text-zinc-300">
           <Orb size={15} className={s.isDay ? 'text-gold' : 'text-accent'} />
-          {s.isDay ? 'Daylight' : 'Night'} in {PRAGUE.name}
+          {s.isDay ? 'Daylight' : 'Night'} in {location.name}
         </p>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-400">
-          <CloudSun size={13} className="text-mist" />
-          {WEATHER.city} · {WEATHER.temp}°C · {WEATHER.condition}
-        </span>
+        <WeatherBadge location={location} weather={weather} status={status} />
       </div>
 
       <svg viewBox="0 0 220 70" className="mt-2 h-20 w-full" aria-hidden>
@@ -49,13 +69,13 @@ export default function SolarWeather({ now }) {
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs tabular-nums text-zinc-500">
         <span className="flex items-center gap-1.5">
-          <Sunrise size={13} /> {fmtPragueTime(s.sunrise)}
+          <Sunrise size={13} /> {fmtLocationTime(s.sunrise, location.tz)}
         </span>
         <span className="text-zinc-400">
           {s.isDay ? 'Sunset' : 'Sunrise'} in {until}
         </span>
         <span className="flex items-center gap-1.5">
-          <Sunset size={13} /> {fmtPragueTime(s.sunset)}
+          <Sunset size={13} /> {fmtLocationTime(s.sunset, location.tz)}
         </span>
       </div>
     </div>

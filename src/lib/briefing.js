@@ -1,25 +1,30 @@
 import { eventsOn } from './events'
+import { describeWeather } from './weather'
 import { dateKey, fmtTime } from './time'
+
+const sentence = (s) => (/[.!?…]$/.test(s) ? s : `${s}.`)
+const spoken = (item) => [item.title, item.summary].filter(Boolean).map(sentence).join(' ')
 
 export const GREETING = { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' }
 
-/** Rough speaking speed used for the mock progress bar and duration estimate. */
+/** Rough speaking speed used for the progress bar and duration estimate. */
 export const CHARS_PER_SECOND = 15
 
 /**
  * Builds the vocalised morning-briefing script as labelled segments.
- * Which segments exist is controlled by the briefing preferences; news is further limited to items the user picked.
+ * Which segments exist is controlled by the briefing preferences; server notices and news are further limited to the
+ * briefing items marked "include in TTS". `weather` is the live reading (or null while it is unavailable).
  */
-export function buildBriefing({ period, now, prefs, events, todos, news, picks, weather, maintenance }) {
+export function buildBriefing({ period, now, prefs, events, todos, items, weather, location }) {
   const segments = []
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
   segments.push({ id: 'intro', label: 'Greeting', text: `${GREETING[period]}. This is your briefing for ${date}.` })
 
-  if (prefs.weather) {
+  if (prefs.weather && weather) {
     segments.push({
       id: 'weather',
       label: 'Weather',
-      text: `In ${weather.city} it is ${weather.temp} degrees and ${weather.condition.toLowerCase()}, with a high of ${weather.high} and a low of ${weather.low}.`,
+      text: `In ${location.name} it is ${weather.temp} degrees and ${describeWeather(weather.code, weather.isDay).label.toLowerCase()}, with a high of ${weather.high} and a low of ${weather.low}.`,
     })
   }
 
@@ -40,15 +45,16 @@ export function buildBriefing({ period, now, prefs, events, todos, news, picks, 
     segments.push({ id: 'agenda', label: 'Agenda', text: parts.join(' ') })
   }
 
-  if (prefs.maintenance && maintenance) {
-    segments.push({ id: 'maintenance', label: 'Server notice', text: `Server notice: ${maintenance.title}.` })
+  const read = (kind) => items.filter((i) => i.kind === kind && i.include_in_tts)
+
+  if (prefs.maintenance) {
+    const notices = read('server')
+    if (notices.length) segments.push({ id: 'maintenance', label: 'Server notices', text: `Server notices: ${notices.map(spoken).join(' ')}` })
   }
 
   if (prefs.news) {
-    const items = news.filter((n) => picks[n.id])
-    if (items.length) {
-      segments.push({ id: 'news', label: 'Tech news', text: `In tech news: ${items.map((n) => `${n.title}. ${n.summary}`).join(' ')}` })
-    }
+    const news = read('news')
+    if (news.length) segments.push({ id: 'news', label: 'Tech news', text: `In tech news: ${news.map(spoken).join(' ')}` })
   }
 
   return segments

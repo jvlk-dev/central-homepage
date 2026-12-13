@@ -92,7 +92,7 @@ export default function Countdowns({ now, countdowns, events, onAdd, onEdit, del
             <span className="grid h-9 w-9 place-items-center rounded-full border border-white/10">
               <Plus size={16} />
             </span>
-            New countdown
+            {tiles.length ? 'New countdown' : 'No countdowns yet. Create one'}
           </span>
         </motion.button>
       </div>

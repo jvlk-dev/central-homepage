@@ -4,14 +4,15 @@ import Sheet from './Sheet'
 import Toggle from './Toggle'
 import AppsManager from './settings/AppsManager'
 import CalendarsManager from './settings/CalendarsManager'
-import { BRIEFING_OPTIONS } from '../data/mock'
+import { BriefingIntegration, CalendarIntegration, LocationSettings } from './settings/IntegrationsSettings'
+import { BRIEFING_OPTIONS } from '../data/options'
 import { useImageStatus } from '../hooks/useImageStatus'
 import { ApiError, WALLPAPER_MAX_BYTES, uploadWallpaper } from '../lib/api'
 
 const WIDGETS = [
   { key: 'calendar', label: 'Calendar', hint: 'Month view with multi-calendar tabs' },
   { key: 'countdowns', label: 'Countdowns', hint: 'Event-driven and custom timers' },
-  { key: 'serverPulse', label: 'Server pulse', hint: 'Container health and resource meters' },
+  { key: 'serverPulse', label: 'Server pulse', hint: 'Server notices pushed by your workflows' },
   { key: 'news', label: 'Briefing feed', hint: 'News cards with Ask AI and briefing picks' },
 ]
 
@@ -104,7 +105,7 @@ function ScrollToSection({ id }) {
   return null
 }
 
-export default function SettingsSheet({ open, onClose, section, settings, update, apps, setApps, calendars, setCalendars, eventCount, onDeleteCalendar, onReset }) {
+export default function SettingsSheet({ open, onClose, section, settings, update, apps, setApps, calendars, setCalendars, eventCount, onDeleteCalendar, onCalendarSynced, onReset }) {
   const { background: bg, widgets, briefing } = settings
 
   return (
@@ -147,12 +148,24 @@ export default function SettingsSheet({ open, onClose, section, settings, update
         ))}
       </Section>
 
-      <Section id="settings-apps" title="QuickLaunch apps" hint="Add, edit, reorder or delete the apps in the launcher bar. Leave the URL empty to simulate a launch.">
+      <Section id="settings-apps" title="QuickLaunch apps" hint="Add, edit, reorder or delete the apps in the launcher bar. Pick a library icon or upload your own. Leave the URL empty to simulate a launch.">
         <AppsManager apps={apps} setApps={setApps} />
       </Section>
 
-      <Section id="settings-calendars" title="Calendars" hint="Labels and colour tags used by the calendar tabs and event cards.">
+      <Section id="settings-calendars" title="Calendars" hint="Labels and colour tags for the events you add yourself. Nextcloud calendars bring their own names and colours.">
         <CalendarsManager calendars={calendars} eventCount={eventCount} onChange={setCalendars} onDelete={onDeleteCalendar} />
+      </Section>
+
+      <Section id="settings-calendar-integration" title="Calendar integration" hint="Sync events from Nextcloud. The server connects to CalDAV, so your credentials never reach this browser.">
+        <CalendarIntegration onSynced={onCalendarSynced} />
+      </Section>
+
+      <Section id="settings-weather" title="Weather & daylight" hint="Where the live weather and the sunrise / sunset arc are calculated.">
+        <LocationSettings location={settings.location} onChange={(location) => update({ location })} />
+      </Section>
+
+      <Section id="settings-briefing-feed" title="Briefing feed integration" hint="Let n8n push news and server notices into the Briefing feed, or pull articles from RSS feeds.">
+        <BriefingIntegration />
       </Section>
 
       <Section id="settings-briefing" title="Morning briefing" hint="What the audio briefing reads out. News items are picked individually in the Briefing feed.">
@@ -175,7 +188,7 @@ export default function SettingsSheet({ open, onClose, section, settings, update
       <div className="border-t border-white/[0.06] pt-6">
         <button
           onClick={() => {
-            if (window.confirm('Reset all settings, apps, calendars, events, countdowns, today’s schedule and journal entries?')) onReset()
+            if (window.confirm('Reset all settings, apps, calendars, events, countdowns, today’s schedule, to-dos and journal entries? Integration credentials and briefing cards are kept.')) onReset()
           }}
           className="btn !border-blush/25 !bg-blush/10 text-blush hover:!bg-blush/20"
         >
