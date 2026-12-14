@@ -79,6 +79,14 @@ export const calendarApi = {
   remove: (id) => request(`/api/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE', timeout: 30_000 }),
 }
 
+/* ---------- timeline completion overlay, rescheduling and deletion (by event UID) ---------- */
+export const timelineApi = {
+  list: (date, calendarId) => request(`/api/timeline?date=${encodeURIComponent(date)}${calendarId ? `&calendarId=${encodeURIComponent(calendarId)}` : ''}`),
+  toggle: (uid, calendarId) => request(`/api/timeline/${encodeURIComponent(uid)}/toggle`, { method: 'POST', body: { calendarId } }),
+  reschedule: (uid, payload) => request(`/api/timeline/${encodeURIComponent(uid)}/reschedule`, { method: 'POST', body: payload, timeout: 30_000 }),
+  remove: (uid) => request(`/api/timeline/${encodeURIComponent(uid)}`, { method: 'DELETE', timeout: 30_000 }),
+}
+
 /* ---------- briefing items (news cards + server notices pushed by n8n or imported from RSS) ---------- */
 export const briefingApi = {
   list: () => request('/api/briefing'),

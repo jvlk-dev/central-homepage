@@ -11,7 +11,7 @@ const MAX_DAYS = 31
 export const REMOTE_PREFIX = 'dav:'
 
 export const remoteCalendars = (calendars) =>
-  calendars.map((c, i) => ({ id: `${REMOTE_PREFIX}${c.id}`, label: c.label, color: c.color ?? SWATCHES[i % SWATCHES.length], remote: true }))
+  calendars.map((c, i) => ({ id: `${REMOTE_PREFIX}${c.id}`, serverId: c.id, label: c.label, color: c.color ?? SWATCHES[i % SWATCHES.length], remote: true }))
 
 function* eachDay(from, toExclusive) {
   let day = from
@@ -27,12 +27,18 @@ export function toUiEvents(serverEvents) {
     const base = {
       title: e.title,
       calendarId: `${REMOTE_PREFIX}${e.calendarId}`,
+      remoteCalendarId: e.calendarId,
+      uid: e.uid,
       allDay: e.allDay,
       note: e.location || e.description || '',
       yearly: false,
       readOnly: true, // cannot be edited here (changes happen in Nextcloud); deleting is possible unless it repeats
       recurring: !!e.recurring,
       remoteId: e.id, // the server's id, needed to delete it
+      remoteStart: e.start,
+      remoteEnd: e.end,
+      is_completed: !!e.is_completed,
+      completed_at: e.completed_at ?? null,
     }
     const idFor = (first, key) => (first ? `${REMOTE_PREFIX}${e.id}` : `${REMOTE_PREFIX}${e.id}#${key}`)
 

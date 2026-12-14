@@ -16,14 +16,19 @@ import Toasts from './components/Toasts'
 import TopBar from './components/TopBar'
 import { useBriefing } from './hooks/useBriefing'
 import { useCentralData } from './hooks/useCentralData'
+import { useLocalStorage } from './hooks/useLocalStorage'
 import { useNow } from './hooks/useNow'
 import { useRemoteCalendar } from './hooks/useRemoteCalendar'
 import { useWeather } from './hooks/useWeather'
 import { remove, upsert } from './lib/collections'
-import { calendarApi } from './lib/api'
+import { ApiError, calendarApi, timelineApi } from './lib/api'
 import { isRemoteCalendar, toCreatePayload } from './lib/remoteEvents'
 import { hydrateSettings } from './lib/settings'
+import { isUnfinishedTask, normalizeCalendarId } from './lib/timeline'
 import { dateKey, periodOf, toHttpUrl, uid } from './lib/time'
+
+const objectOrEmpty = (stored) => (stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {})
+const errorText = (e) => (e instanceof ApiError ? e.message : 'Could not reach the server.')
 
 export default function App() {
   const now = useNow(1000)
@@ -37,11 +42,21 @@ export default function App() {
   const [ownEvents, setEvents] = data.events
   const [countdowns, setCountdowns] = data.countdowns
   const [todos, setTodos] = data.todos
+  const [triageDismissed, setTriageDismissed] = useLocalStorage('central.triage.dismissed', null, objectOrEmpty)
 
   // Everything the UI shows is own + synced from Nextcloud (read-only, fetched by the server).
   const remote = useRemoteCalendar(today)
   const events = useMemo(() => [...ownEvents, ...remote.events], [ownEvents, remote.events])
   const calendars = useMemo(() => [...ownCalendars, ...remote.calendars], [ownCalendars, remote.calendars])
+
+  const selectedTimelineCalendar = normalizeCalendarId(settings.timelineCalendarId ?? '')
+  const timelineEvents = useMemo(
+    () =>
+      selectedTimelineCalendar
+        ? remote.events.filter((e) => e.date === today && normalizeCalendarId(e.remoteCalendarId ?? e.calendarId) === selectedTimelineCalendar)
+        : [],
+    [remote.events, today, selectedTimelineCalendar],
+  )
   const briefing = useBriefing()
   const weather = useWeather(settings.location)
   const newsItems = useMemo(() => briefing.items.filter((i) => i.kind === 'news'), [briefing.items])
@@ -170,6 +185,73 @@ export default function App() {
     notify({ title: 'Event removed' })
   }
 
+  /* ---------- today's timeline (bound Nextcloud calendar + completion overlay) ---------- */
+  const openNewTimelineEvent = (startMin = 9 * 60) => {
+    const target = remote.calendars.find((c) => c.serverId === selectedTimelineCalendar)
+    if (!target) {
+      notify({ title: 'Daily Timeline Calendar not found', body: 'Pick a synced Nextcloud calendar in Customize.' })
+      openSettings('settings-timeline')
+      return
+    }
+    const start = Math.min(Math.max(0, startMin ?? 9 * 60), 23 * 60)
+    const end = Math.min(23 * 60 + 59, start + 60)
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: target.id, date: today, allDay: false, start, end, note: '', yearly: false } })
+  }
+
+  const toggleTimelineEvent = async (event) => {
+    if (!event?.uid) return
+    try {
+      await timelineApi.toggle(event.uid, event.remoteCalendarId)
+      await remote.reload()
+    } catch (e) {
+      notify({ title: 'Could not update task', body: errorText(e) })
+    }
+  }
+
+  const dismissTaskForTonight = (uid, reason) => {
+    setTriageDismissed((prev) => ({
+      ...(prev && typeof prev === 'object' ? prev : {}),
+      [today]: { ...(prev?.[today] ?? {}), [uid]: reason },
+    }))
+  }
+
+  const rescheduleTask = async (task, payload) => {
+    try {
+      await timelineApi.reschedule(task.uid, { calendarId: task.remoteCalendarId, ...payload })
+      dismissTaskForTonight(task.uid, 'rescheduled')
+      await remote.reload()
+      notify({ title: 'Task rescheduled', body: task.title })
+    } catch (e) {
+      notify({ title: 'Could not reschedule task', body: errorText(e) })
+      throw e
+    }
+  }
+
+  const deleteTask = async (task) => {
+    try {
+      await timelineApi.remove(task.uid)
+      await remote.reload()
+      notify({ title: 'Task deleted', body: task.title })
+    } catch (e) {
+      notify({ title: 'Could not delete task', body: errorText(e) })
+      throw e
+    }
+  }
+
+  const dismissedTonight = triageDismissed?.[today]
+  const unfinishedTasks = useMemo(() => {
+    if (!selectedTimelineCalendar) return []
+    const seen = new Set()
+    return remote.events
+      .filter((e) => e.date === today && isUnfinishedTask(e, selectedTimelineCalendar, now) && !dismissedTonight?.[e.uid])
+      .filter((e) => {
+        if (!e.uid || seen.has(e.uid)) return false
+        seen.add(e.uid)
+        return true
+      })
+      .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
+  }, [remote.events, today, selectedTimelineCalendar, now, dismissedTonight])
+
   const deleteCalendar = (id) => {
     setCalendars((list) => remove(list, id))
     setEvents((list) => list.filter((e) => e.calendarId !== id))
@@ -254,7 +336,18 @@ export default function App() {
 
           <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
             <div className={widgets.calendar ? 'lg:col-span-5' : 'lg:col-span-12'}>
-              <Schedule now={now} blocks={blocks} onToggle={toggleBlock} onAdd={openNewBlock} onEdit={(block) => setBlockEditor({ open: true, block })} delay={0.12} />
+              <Schedule
+                now={now}
+                blocks={blocks}
+                events={timelineEvents}
+                timelineCalendar={selectedTimelineCalendar}
+                onToggle={toggleBlock}
+                onAdd={selectedTimelineCalendar ? openNewTimelineEvent : openNewBlock}
+                onEdit={(block) => setBlockEditor({ open: true, block })}
+                onToggleEvent={toggleTimelineEvent}
+                onEditEvent={(event) => setEventEditor({ open: true, event })}
+                delay={0.12}
+              />
             </div>
             {widgets.calendar && (
               <div className="lg:col-span-7">
@@ -287,7 +380,21 @@ export default function App() {
       <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
       <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={writableCalendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
       <CountdownEditor open={countdownEditor.open} countdown={countdownEditor.countdown} events={events} now={now} onClose={closeCountdownEditor} onSave={saveCountdown} onDelete={deleteCountdown} />
-      <JournalSheet open={journalOpen} onClose={closeJournal} entry={todayEntry} history={history} onSave={saveEntry} />
+      <JournalSheet
+        open={journalOpen}
+        onClose={closeJournal}
+        entry={todayEntry}
+        history={history}
+        onSave={saveEntry}
+        unfinishedTasks={unfinishedTasks}
+        onRescheduleTask={rescheduleTask}
+        onDeleteTask={deleteTask}
+        onLeaveTask={(task) => dismissTaskForTonight(task.uid, 'left')}
+        onSaveToRoadmap={(task) => {
+          dismissTaskForTonight(task.uid, 'roadmap')
+          notify({ title: 'Roadmap integration coming in next phase', body: task.title })
+        }}
+      />
       <SettingsSheet
         open={settingsState.open}
         section={settingsState.section}
@@ -298,6 +405,7 @@ export default function App() {
         setApps={setApps}
         calendars={ownCalendars}
         setCalendars={setCalendars}
+        remoteCalendars={remote.calendars}
         eventCount={eventCount}
         onDeleteCalendar={deleteCalendar}
         onCalendarSynced={remote.reload}
