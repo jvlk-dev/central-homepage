@@ -42,6 +42,14 @@ db.exec(`
     include_in_tts INTEGER NOT NULL DEFAULT 0,
     date           TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS timeline_task_meta (
+    event_uid TEXT PRIMARY KEY,
+    calendar_id TEXT NOT NULL,
+    is_completed INTEGER DEFAULT 0,
+    completed_at DATETIME,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 `)
 
 /* ---------- migrations ---------- */

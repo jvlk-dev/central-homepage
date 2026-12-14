@@ -46,13 +46,31 @@ function layoutBlocks(blocks) {
   return out
 }
 
-export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }) {
+export default function Schedule({ now, blocks, events = [], timelineCalendar = '', onToggle, onAdd, onEdit, onToggleEvent, onEditEvent, delay }) {
   const scroller = useRef(null)
   const nowMin = minutesOf(now)
   const inRange = nowMin >= DAY_START && nowMin < DAY_END
-  const laidOut = useMemo(() => layoutBlocks(blocks), [blocks])
-  const done = blocks.filter((b) => b.done).length
-  const workoutMins = blocks.filter((b) => b.type === 'workout').reduce((s, b) => s + b.dur, 0)
+  const timelineMode = !!timelineCalendar
+  const allDayEvents = useMemo(() => (timelineMode ? events.filter((e) => e.allDay) : []), [events, timelineMode])
+
+  // In calendar mode the grid is fed strictly by events from the designated timeline calendar.
+  const items = useMemo(() => {
+    if (!timelineMode) return blocks
+    return events
+      .filter((e) => !e.allDay)
+      .map((e, i) => {
+        const rawStart = e.start ?? DAY_START
+        const start = Math.max(DAY_START, Math.min(rawStart, DAY_END - 1))
+        const rawEnd = e.end ?? rawStart + 60
+        const end = Math.max(start + 1, Math.min(DAY_END, rawEnd))
+        return { id: e.id || `${e.uid ?? 'event'}-${i}`, title: e.title, start, dur: end - start, done: !!e.is_completed, type: 'work', event: e }
+      })
+  }, [blocks, events, timelineMode])
+
+  const laidOut = useMemo(() => layoutBlocks(items), [items])
+  const done = (timelineMode ? [...items.map((b) => b.done), ...allDayEvents.map((e) => !!e.is_completed)] : blocks.filter((b) => b.done)).filter(Boolean).length
+  const total = timelineMode ? items.length + allDayEvents.length : blocks.length
+  const workoutMins = timelineMode ? 0 : blocks.filter((b) => b.type === 'workout').reduce((s, b) => s + b.dur, 0)
 
   const scrollToNow = useCallback((smooth = true) => {
     const el = scroller.current
@@ -83,12 +101,28 @@ export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }
         }
       />
 
-      {blocks.length === 0 ? (
-        <p className="mb-3 rounded-xl border border-dashed border-white/10 px-3.5 py-2.5 text-xs text-zinc-500">No blocks scheduled for today. Tap a time slot to add one.</p>
+      {timelineMode && allDayEvents.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {allDayEvents.map((e) => (
+            <div key={e.id || e.uid} className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-300 backdrop-blur-sm">
+              <CheckCircle checked={!!e.is_completed} onChange={() => onToggleEvent?.(e)} label={`Mark ${e.title} ${e.is_completed ? 'incomplete' : 'done'}`} size={16} />
+              <button type="button" onClick={() => onEditEvent?.(e)} className="max-w-[12rem] truncate hover:text-white">
+                {e.title}
+              </button>
+              <span className="text-zinc-500">All day</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {total === 0 ? (
+        <p className="mb-3 rounded-xl border border-dashed border-white/10 px-3.5 py-2.5 text-xs text-zinc-500">
+          {timelineMode ? 'No events in this calendar for today. Tap a time slot to add one.' : 'No blocks scheduled for today. Tap a time slot to add one.'}
+        </p>
       ) : (
         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
           <span className="chip">
-            {done}/{blocks.length} done
+            {done}/{total} done
           </span>
           {workoutMins > 0 && (
             <span className="chip">
@@ -126,7 +160,8 @@ export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }
             <AnimatePresence initial={false}>
               {laidOut.map(({ block: b, col, cols }) => {
                 const tone = TONES[BLOCK_TYPES[b.type]?.tone ?? 'accent']
-                const h = (b.dur / SLOT) * SLOT_H - 3
+                const h = Math.max(22, (b.dur / SLOT) * SLOT_H - 3)
+                const top = Math.min(yOf(b.start) + 1, SLOTS.length * SLOT_H - h - 1)
                 const compact = h < 56
                 return (
                   <motion.div
@@ -140,14 +175,14 @@ export default function Schedule({ now, blocks, onToggle, onAdd, onEdit, delay }
                     role="button"
                     tabIndex={0}
                     aria-label={`Edit ${b.title}`}
-                    onClick={() => onEdit(b)}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onEdit(b))}
+                    onClick={() => (timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
                     className={`pointer-events-auto absolute cursor-pointer overflow-hidden rounded-xl border backdrop-blur-sm transition-colors ${tone.box}`}
-                    style={{ top: yOf(b.start) + 1, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
+                    style={{ top, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
                   >
                     <span className={`absolute inset-y-0 left-0 w-[3px] ${tone.bar}`} />
                     <div className={`flex h-full gap-2.5 pl-3.5 pr-2.5 ${compact ? 'items-center' : 'items-start pt-2.5'}`}>
-                      <CheckCircle checked={b.done} onChange={() => onToggle(b.id)} label={`Mark ${b.title} ${b.done ? 'incomplete' : 'done'}`} size={20} tone={tone.check} />
+                      <CheckCircle checked={b.done} onChange={() => (timelineMode ? onToggleEvent?.(b.event) : onToggle(b.id))} label={`Mark ${b.title} ${b.done ? 'incomplete' : 'done'}`} size={20} tone={tone.check} />
                       <div className="min-w-0 flex-1">
                         <p className={`truncate text-[13px] font-medium leading-tight ${b.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}>{b.title}</p>
                         <p className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">

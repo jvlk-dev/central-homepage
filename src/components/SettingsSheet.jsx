@@ -105,7 +105,7 @@ function ScrollToSection({ id }) {
   return null
 }
 
-export default function SettingsSheet({ open, onClose, section, settings, update, apps, setApps, calendars, setCalendars, eventCount, onDeleteCalendar, onCalendarSynced, onReset }) {
+export default function SettingsSheet({ open, onClose, section, settings, update, apps, setApps, calendars, setCalendars, remoteCalendars = [], eventCount, onDeleteCalendar, onCalendarSynced, onReset }) {
   const { background: bg, widgets, briefing } = settings
 
   return (
@@ -158,6 +158,29 @@ export default function SettingsSheet({ open, onClose, section, settings, update
 
       <Section id="settings-calendar-integration" title="Calendar integration" hint="Sync events from Nextcloud. The server connects to CalDAV, so your credentials never reach this browser.">
         <CalendarIntegration onSynced={onCalendarSynced} />
+      </Section>
+
+      <Section id="settings-timeline" title="Today’s timeline" hint="Pick the synced CalDAV calendar that feeds the Today’s Timeline widget. Events from other calendars stay in the Calendar widget.">
+        <label className="block">
+          <span className="mb-1.5 block text-sm text-zinc-300">Daily Timeline Calendar</span>
+          <select
+            value={settings.timelineCalendarId ?? ''}
+            onChange={(e) => update({ timelineCalendarId: e.target.value })}
+            aria-label="Daily Timeline Calendar"
+            className="field"
+          >
+            <option value="" className="bg-ink-800">None — use local timeline blocks</option>
+            {remoteCalendars.map((c) => {
+              const value = c.serverId ?? String(c.id ?? '').replace(/^dav:/, '')
+              return (
+                <option key={value} value={value} className="bg-ink-800">
+                  {c.label}
+                </option>
+              )
+            })}
+          </select>
+          <span className="mt-1.5 block text-xs text-zinc-600">Only events from this calendar appear on Today’s Timeline, and “+ Add” creates events in it.</span>
+        </label>
       </Section>
 
       <Section id="settings-weather" title="Weather & daylight" hint="Where the live weather and the sunrise / sunset arc are calculated.">

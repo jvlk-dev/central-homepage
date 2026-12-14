@@ -25,11 +25,18 @@ export const calendarSnapshot = () => ({ configured: isCaldavConfigured(), ...ca
 /* Read and patch the cache, so a created or deleted event shows up before the follow-up sync finishes. */
 export const findCalendar = (id) => calendar.calendars.find((c) => c.id === id)
 export const findEvent = (id) => calendar.events.find((e) => e.id === id)
+export const findEventsByUid = (uid) => calendar.events.filter((e) => e.uid === uid)
 export const cacheEvent = (event) => {
   calendar.events = [...calendar.events.filter((e) => e.id !== event.id), event].sort((a, b) => a.start.localeCompare(b.start))
 }
+export const replaceCachedEvent = (oldId, event) => {
+  calendar.events = [...calendar.events.filter((e) => e.id !== oldId && e.id !== event.id), event].sort((a, b) => a.start.localeCompare(b.start))
+}
 export const uncacheEvent = (id) => {
   calendar.events = calendar.events.filter((e) => e.id !== id)
+}
+export const uncacheEventsByUid = (uid) => {
+  calendar.events = calendar.events.filter((e) => e.uid !== uid)
 }
 
 /**

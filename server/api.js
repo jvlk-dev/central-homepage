@@ -5,10 +5,10 @@ import express from 'express'
 import multer from 'multer'
 import * as briefing from './briefing.js'
 import { db, ICONS_DIR, UPLOADS_DIR } from './db.js'
-import { CaldavError, createEvent, deleteObject } from './caldav.js'
+import { CaldavError, createEvent, deleteObject, updateEventTime } from './caldav.js'
 import { HttpError, bad, isObject } from './http.js'
 import { isCaldavConfigured, publicConfig, readConfig, updateConfig } from './integrations.js'
-import { cacheEvent, calendarSnapshot, findCalendar, findEvent, scheduleCalendarSync, scheduleFeedSync, syncCalendar, uncacheEvent } from './sync.js'
+import { cacheEvent, calendarSnapshot, findCalendar, findEvent, findEventsByUid, replaceCachedEvent, scheduleCalendarSync, scheduleFeedSync, syncCalendar, uncacheEvent, uncacheEventsByUid } from './sync.js'
 
 /* ---------- validation helpers ---------- */
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -53,6 +53,15 @@ const sql = {
     ON CONFLICT(id) DO UPDATE SET title = excluded.title, start_time = excluded.start_time, end_time = excluded.end_time,
       category = excluded.category, is_completed = excluded.is_completed, date = excluded.date`),
   deleteBlock: db.prepare('DELETE FROM schedule_blocks WHERE id = ?'),
+
+  allTimelineMeta: db.prepare('SELECT * FROM timeline_task_meta'),
+  timelineMetaByUid: db.prepare('SELECT * FROM timeline_task_meta WHERE event_uid = ?'),
+  upsertTimelineMeta: db.prepare(`
+    INSERT INTO timeline_task_meta (event_uid, calendar_id, is_completed, completed_at, updated_at)
+    VALUES (@event_uid, @calendar_id, @is_completed, @completed_at, CURRENT_TIMESTAMP)
+    ON CONFLICT(event_uid) DO UPDATE SET calendar_id = excluded.calendar_id, is_completed = excluded.is_completed,
+      completed_at = excluded.completed_at, updated_at = CURRENT_TIMESTAMP`),
+  deleteTimelineMeta: db.prepare('DELETE FROM timeline_task_meta WHERE event_uid = ?'),
 }
 
 // Integration credentials have their own write-only endpoints (/integrations); the generic document store never exposes them.
@@ -218,9 +227,32 @@ api.put('/integrations', (req, res) => {
 const publicEvent = ({ href, ...event }) => event
 const publicCalendar = ({ url, ...calendar }) => calendar
 
+const normalizeCalendarId = (id) => (typeof id === 'string' && id.startsWith('dav:') ? id.slice(4) : id) || ''
+
+const metaOut = (row) => row && ({
+  event_uid: row.event_uid,
+  uid: row.event_uid,
+  calendar_id: row.calendar_id,
+  is_completed: !!row.is_completed,
+  completed_at: row.completed_at ?? null,
+  updated_at: row.updated_at ?? null,
+})
+
+/** CalDAV controls existence and time; timeline_task_meta overlays completion. */
+function withTimelineMeta(events) {
+  const meta = new Map(sql.allTimelineMeta.all().map((row) => [row.event_uid, row]))
+  return events.map((event) => {
+    const m = meta.get(event.uid)
+    return { ...publicEvent(event), is_completed: !!m?.is_completed, completed_at: m?.completed_at ?? null }
+  })
+}
+
 api.get('/calendar/events', (req, res) => {
   const { events, calendars, ...status } = calendarSnapshot()
-  res.json({ ...status, calendars: calendars.map(publicCalendar), events: eventsBetween(events, dateParam(req.query.from, 'from'), dateParam(req.query.to, 'to')).map(publicEvent) })
+  const calendarId = req.query.calendarId ?? req.query.calendar_id
+  let inRange = eventsBetween(events, dateParam(req.query.from, 'from'), dateParam(req.query.to, 'to'))
+  if (calendarId) inRange = inRange.filter((e) => e.calendarId === normalizeCalendarId(calendarId))
+  res.json({ ...status, calendars: calendars.map(publicCalendar), events: withTimelineMeta(inRange) })
 })
 
 api.post('/calendar/sync', async (_req, res) => {
@@ -285,9 +317,106 @@ api.delete('/calendar/events/:id', async (req, res) => {
   const config = readConfig().caldav
   await caldavOr502(() => deleteObject(config, findCalendar(event.calendarId), event.href))
   uncacheEvent(event.id)
+  sql.deleteTimelineMeta.run(event.uid)
   syncCalendar({ fresh: true })
   res.status(204).end()
 })
+
+/* ---------- timeline events + completion overlay ---------- */
+
+// Today's timeline events. With calendarId (or calendar_id) only that calendar is returned.
+api.get('/timeline', (req, res) => {
+  const date = dateParam(req.query.date, 'date') ?? new Date().toISOString().slice(0, 10)
+  const { events, calendars, ...status } = calendarSnapshot()
+  const calendarId = normalizeCalendarId(req.query.calendarId ?? req.query.calendar_id ?? '')
+  const inDay = eventsBetween(events, date, date).filter((e) => !calendarId || e.calendarId === calendarId)
+  res.json({ ...status, calendars: calendars.map(publicCalendar), date, events: withTimelineMeta(inDay) })
+})
+
+api.post('/timeline/:uid/toggle', (req, res) => {
+  const uid = req.params.uid
+  const body = isObject(req.body) ? req.body : {}
+  const event = findEventsByUid(uid)[0]
+  const calendarId = normalizeCalendarId(body.calendarId ?? body.calendar_id ?? event?.calendarId)
+  if (!calendarId) throw new HttpError(404, 'Event not found. Sync the calendar or include calendarId.')
+  const existing = sql.timelineMetaByUid.get(uid)
+  const isCompleted = existing ? !existing.is_completed : 1
+  sql.upsertTimelineMeta.run({
+    event_uid: uid,
+    calendar_id: calendarId,
+    is_completed: isCompleted ? 1 : 0,
+    completed_at: isCompleted ? new Date().toISOString() : null,
+  })
+  res.json(metaOut(sql.timelineMetaByUid.get(uid)))
+})
+
+const parseRescheduleInput = (body, event) => {
+  const allDay = body.allDay !== undefined ? body.allDay === true : !!event.allDay
+  if (allDay) {
+    const start = pattern(body, 'start', DATE_RE, 'YYYY-MM-DD')
+    if (Number.isNaN(dayMs(start))) throw bad('"start" is not a real date')
+    const oldDays = event.allDay ? Math.max(1, Math.round((dayMs(event.end) - dayMs(event.start)) / DAY_MS)) : 1
+    const end = pattern(body, 'end', DATE_RE, 'YYYY-MM-DD', false) ?? new Date(dayMs(start) + oldDays * DAY_MS).toISOString().slice(0, 10)
+    if (Number.isNaN(dayMs(end)) || end <= start || dayMs(end) - dayMs(start) > 366 * DAY_MS) throw bad('"end" must be after "start" and at most a year later')
+    return { allDay: true, start, end }
+  }
+  const instant = (field, required) => {
+    const v = str(body, field, { max: 40, required })
+    if (v === null) return null
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v) || Number.isNaN(Date.parse(v))) throw bad(`"${field}" must be an ISO date-time with a time zone, e.g. 2026-12-24T18:00:00Z`)
+    return new Date(v)
+  }
+  const start = instant('start', true)
+  const oldDuration = Math.max(1, Date.parse(event.end) - Date.parse(event.start) || 3_600_000)
+  const end = instant('end', false) ?? new Date(start.getTime() + oldDuration)
+  if (end <= start || end - start > 366 * DAY_MS) throw bad('"end" must be after "start" and at most a year later')
+  return { allDay: false, start, end }
+}
+
+// Moves an event in CalDAV (DTSTART / DTEND) and patches the cache immediately.
+api.post('/timeline/:uid/reschedule', async (req, res) => {
+  const body = requireBody(req)
+  const uid = req.params.uid
+  const calendarId = normalizeCalendarId(body.calendarId ?? body.calendar_id ?? req.query.calendarId)
+  const matches = findEventsByUid(uid)
+  const event = (calendarId ? matches.find((e) => e.calendarId === calendarId) : null) ?? matches[0]
+  if (!event) throw new HttpError(404, 'Event not found. It may already have been removed.')
+  if (event.recurring) throw new HttpError(409, 'This event repeats. Moving one occurrence here is not supported; reschedule it in Nextcloud.')
+  const calendar = findCalendar(event.calendarId)
+  if (!calendar) throw new HttpError(404, 'Unknown calendar. Sync Nextcloud first.')
+  const config = readConfig().caldav
+  if (!isCaldavConfigured(config)) throw new HttpError(409, 'Nextcloud is not connected. Set it up in Customize → Calendar integration.')
+  const input = parseRescheduleInput(body, event)
+  const updated = await caldavOr502(() => updateEventTime(config, calendar, event, input))
+  replaceCachedEvent(event.id, updated)
+  syncCalendar({ fresh: true })
+  res.json(withTimelineMeta([updated])[0])
+})
+
+const deleteTimelineEvent = async (req, res) => {
+  const uid = req.params.uid
+  const body = isObject(req.body) ? req.body : {}
+  const calendarId = normalizeCalendarId(body.calendarId ?? body.calendar_id ?? req.query.calendarId)
+  const matches = findEventsByUid(uid)
+  const event = (calendarId ? matches.find((e) => e.calendarId === calendarId) : null) ?? matches[0]
+  if (!event) {
+    sql.deleteTimelineMeta.run(uid)
+    throw new HttpError(404, 'Event not found. It may already have been removed.')
+  }
+  if (event.recurring) throw new HttpError(409, 'This event repeats. Deleting it here would remove the whole series, so delete it in Nextcloud.')
+  const calendar = findCalendar(event.calendarId)
+  if (!calendar) throw new HttpError(404, 'Unknown calendar. Sync Nextcloud first.')
+  const config = readConfig().caldav
+  if (!isCaldavConfigured(config)) throw new HttpError(409, 'Nextcloud is not connected. Set it up in Customize → Calendar integration.')
+  await caldavOr502(() => deleteObject(config, calendar, event.href))
+  uncacheEventsByUid(uid)
+  sql.deleteTimelineMeta.run(uid)
+  syncCalendar({ fresh: true })
+  res.status(204).end()
+}
+
+api.delete('/timeline/:uid', deleteTimelineEvent)
+api.post('/timeline/:uid/delete', deleteTimelineEvent)
 
 // Briefing items (news cards and server notices)
 api.get('/briefing', (_req, res) => res.json(briefing.listActive()))

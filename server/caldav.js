@@ -361,6 +361,58 @@ export async function createEvent(config, calendar, input) {
   }
 }
 
+/**
+ * Updates DTSTART / DTEND of an existing event in place, keeping the rest of its VCALENDAR object intact.
+ * `when`: { allDay, start, end } — all-day dates are YYYY-MM-DD strings (end exclusive), timed ones are Dates.
+ * Returns the event in the same shape the sync produces.
+ */
+export async function updateEventTime(config, calendar, event, { allDay, start, end }) {
+  const target = new URL(event.href, calendar.url)
+  if (target.origin !== new URL(config.url).origin) throw new CaldavError('Refusing to send credentials to a different server.')
+  const auth = basicAuth(config)
+  const res = await send(target, { method: 'GET', auth, headers: { Accept: 'text/calendar' } })
+  if (res.status === 401) throw new CaldavError('The server rejected the username or app password (401).')
+  if (res.status === 403) throw new CaldavError('Nextcloud refused to read the event (403). The calendar may be read-only.')
+  if (res.status === 404) throw new CaldavError('That event no longer exists in Nextcloud (404).')
+  if (res.status !== 200) throw new CaldavError(`Nextcloud could not read the event to move it (HTTP ${res.status}).`)
+
+  const root = new ICAL.Component(ICAL.parse(await res.text()))
+  const vevents = root.getAllSubcomponents('vevent')
+  const vevent = vevents.find((v) => String(v.getFirstPropertyValue('uid') ?? '') === event.uid) ?? vevents[0]
+  if (!vevent) throw new CaldavError('The event could not be found in its CalDAV object.')
+
+  const setTime = (name, value) => {
+    vevent.removeAllProperties(name)
+    vevent.addPropertyWithValue(name, value)
+  }
+  if (allDay) {
+    setTime('dtstart', ICAL.Time.fromDateString(start))
+    setTime('dtend', ICAL.Time.fromDateString(end))
+  } else {
+    setTime('dtstart', ICAL.Time.fromJSDate(start, true))
+    setTime('dtend', ICAL.Time.fromJSDate(end, true))
+  }
+
+  const put = await send(target, {
+    method: 'PUT',
+    auth,
+    body: root.toString(),
+    headers: { 'Content-Type': 'text/calendar; charset=utf-8' },
+  })
+  if (put.status !== 200 && put.status !== 201 && put.status !== 204) throw writeError(put, 'update the event')
+
+  const startOut = allDay ? start : start.toISOString()
+  log(`Moved event ${event.uid} in ${calendar.id} to ${startOut} (HTTP ${put.status})`)
+  return {
+    ...event,
+    id: `${calendar.id}~${event.uid}~${startOut}`,
+    calendarId: calendar.id,
+    allDay,
+    start: startOut,
+    end: allDay ? end : end.toISOString(),
+  }
+}
+
 /** Deletes one event object. `href` is the address the sync recorded; it must stay on the configured server. */
 export async function deleteObject(config, calendar, href) {
   const target = new URL(href, calendar.url)
