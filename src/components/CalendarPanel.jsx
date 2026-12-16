@@ -72,7 +72,7 @@ export default function CalendarPanel({ now, events, calendars, syncError, onAdd
   const navBtn = 'grid h-8 w-8 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100'
 
   return (
-    <Card delay={delay} className={`flex flex-col p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
+    <Card delay={delay} className={`relative flex min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="grid h-8 w-8 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.04] text-zinc-300">
@@ -97,7 +97,7 @@ export default function CalendarPanel({ now, events, calendars, syncError, onAdd
         </div>
       </div>
 
-      <div role="tablist" aria-label="Calendars" className="no-scrollbar -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
+      <div role="tablist" aria-label="Calendars" className="no-scrollbar mb-4 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-1">
         {[{ id: 'all', label: 'All', color: '#d4d7e0' }, ...calendars].map((c) => {
           const active = tab === c.id
           return (
@@ -153,7 +153,7 @@ export default function CalendarPanel({ now, events, calendars, syncError, onAdd
           </p>
         </div>
 
-        <div className="max-h-72 min-h-0 space-y-2 overflow-y-auto overscroll-contain pr-1 lg:max-h-none lg:flex-1">
+        <div className="max-h-72 min-h-0 w-full min-w-0 max-w-full space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain pr-1 lg:max-h-none lg:flex-1">
           {dayEvents.length === 0 && (
             <div className="rounded-2xl border border-dashed border-white/10 px-4 py-5 text-center">
               <p className="text-sm text-zinc-500">No calendar events</p>
