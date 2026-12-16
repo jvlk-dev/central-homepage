@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import express from 'express'
 import multer from 'multer'
+import sharp from 'sharp'
 import * as briefing from './briefing.js'
 import { db, ICONS_DIR, UPLOADS_DIR } from './db.js'
 import { CaldavError, createEvent, deleteObject, updateEventTime } from './caldav.js'
@@ -81,19 +82,16 @@ const IMAGE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.w
 const MAX_UPLOAD = 15 * 1024 * 1024
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: UPLOADS_DIR,
-    // The extension comes from the validated MIME type, never from the client file name.
-    filename: (_req, file, cb) => cb(null, `wallpaper-${Date.now()}${IMAGE_EXT[file.mimetype]}`),
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD, files: 1 },
   fileFilter: (_req, file, cb) => (IMAGE_EXT[file.mimetype] ? cb(null, true) : cb(bad('Only JPEG, PNG, WebP, GIF or AVIF images are allowed'))),
 })
 
 /** Only one wallpaper is ever in use, so drop the previous uploads once a new one is saved. */
 function pruneWallpapers(keep) {
+  const kept = new Set(Array.isArray(keep) ? keep : [keep])
   for (const name of fs.readdirSync(UPLOADS_DIR)) {
-    if (name.startsWith('wallpaper-') && name !== keep) fs.rm(path.join(UPLOADS_DIR, name), { force: true }, () => {})
+    if (name.startsWith('wallpaper-') && !kept.has(name)) fs.rm(path.join(UPLOADS_DIR, name), { force: true }, () => {})
   }
 }
 
@@ -173,11 +171,31 @@ api.get('/health', (_req, res) => {
   res.json({ ok: true })
 })
 
-// Wallpaper upload (multipart, field "file")
-api.post('/upload/wallpaper', upload.single('file'), (req, res) => {
+// Wallpaper upload (multipart, field "file") — re-encoded to capped WebP sizes so phones never decode a 4K texture.
+api.post('/upload/wallpaper', upload.single('file'), async (req, res) => {
   if (!req.file) throw bad('Attach an image as the "file" form field')
-  pruneWallpapers(req.file.filename)
-  res.status(201).json({ url: `/uploads/${req.file.filename}` })
+  const stamp = Date.now()
+  const desktopName = `wallpaper-${stamp}.webp`
+  const mobileName = `wallpaper-${stamp}-mobile.webp`
+  const encode = (edge, quality) =>
+    sharp(req.file.buffer, { failOn: 'none' })
+      .rotate()
+      .resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality, effort: 4 })
+
+  try {
+    await Promise.all([
+      encode(1920, 82).toFile(path.join(UPLOADS_DIR, desktopName)),
+      encode(1280, 76).toFile(path.join(UPLOADS_DIR, mobileName)),
+    ])
+  } catch (e) {
+    console.warn('Wallpaper processing failed:', e.message)
+    await Promise.all([desktopName, mobileName].map((name) => fs.promises.rm(path.join(UPLOADS_DIR, name), { force: true }).catch(() => {})))
+    throw bad('That image could not be processed. Try a JPEG, PNG, WebP, GIF or AVIF file.')
+  }
+
+  pruneWallpapers([desktopName, mobileName])
+  res.status(201).json({ url: `/uploads/${desktopName}`, mobileUrl: `/uploads/${mobileName}` })
 })
 
 // QuickLaunch icon upload (multipart, field "file"): PNG, WebP or SVG up to 1 MB, stored in data/uploads/icons/

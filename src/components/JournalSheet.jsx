@@ -94,7 +94,7 @@ function UnfinishedTasks({ tasks, onRescheduleTask, onDeleteTask, onLeaveTask, o
             const uid = task.uid ?? task.id
             const isBusy = busy === uid
             return (
-              <li key={uid} className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 backdrop-blur-md">
+              <li key={uid} className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3 md:backdrop-blur-md">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-zinc-100">{task.title}</p>
                   <p className="mt-0.5 text-[11px] tabular-nums text-zinc-500">{taskTimeLabel(task)}</p>
