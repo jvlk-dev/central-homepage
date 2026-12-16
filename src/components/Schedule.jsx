@@ -1,21 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarClock, Dumbbell, LocateFixed, Plus } from 'lucide-react'
 import Card, { CardHeader } from './Card'
 import CheckCircle from './CheckCircle'
 import { BLOCK_TYPES } from '../data/options'
 import { ROW_HEIGHT } from '../lib/layout'
-import { DAY_END, DAY_START, fmtTime, minutesOf } from '../lib/time'
+import { DAY_END, DAY_START, addDays, dateKey, fmtDateCz, fmtTime, minutesOf, parseKey } from '../lib/time'
 
 export const SLOT = 30 // minutes per row
 const SLOT_H = 48 // px per row
 const SLOTS = Array.from({ length: (DAY_END - DAY_START) / SLOT }, (_, i) => DAY_START + i * SLOT)
 const yOf = (min) => ((min - DAY_START) / SLOT) * SLOT_H
+const DAY_MS = 86_400_000
+const ROLL_THRESHOLD = 42
 
 const TONES = {
   accent: { box: 'border-accent/25 bg-accent/[0.09] hover:bg-accent/[0.14]', bar: 'bg-accent', check: '#9aa8f5' },
   sage: { box: 'border-sage/25 bg-sage/[0.08] hover:bg-sage/[0.13]', bar: 'bg-sage', check: '#86c9ad' },
   gold: { box: 'border-gold/25 bg-gold/[0.08] hover:bg-gold/[0.13]', bar: 'bg-gold', check: '#e2bd7c' },
+}
+
+const dayRollVariants = {
+  enter: (direction) => ({ y: direction >= 0 ? '100%' : '-100%', opacity: 0.25 }),
+  center: { y: '0%', opacity: 1 },
+  exit: (direction) => ({ y: direction >= 0 ? '-100%' : '100%', opacity: 0.15 }),
 }
 
 /** Side-by-side columns for overlapping blocks (like Teams / Outlook). */
@@ -46,17 +54,92 @@ function layoutBlocks(blocks) {
   return out
 }
 
-export default function Schedule({ now, blocks, events = [], timelineCalendar = '', onToggle, onAdd, onEdit, onToggleEvent, onEditEvent, delay }) {
+/** Click or drag a roll banner past the threshold to move one day up/down. */
+function RollBanner({ delta, label, onRoll, align }) {
+  const gesture = useRef({ y: null, dragging: false })
+  const suppressClick = useRef(false)
+
+  const handlePointerUp = (e) => {
+    if (gesture.current.y == null) return
+    const dy = e.clientY - gesture.current.y
+    const moved = gesture.current.dragging || Math.abs(dy) > 8
+    gesture.current = { y: null, dragging: false }
+    if (!moved) return
+    suppressClick.current = true
+    setTimeout(() => { suppressClick.current = false }, 60)
+    const thresholdPassed = delta > 0 ? dy < -ROLL_THRESHOLD : dy > ROLL_THRESHOLD
+    if (thresholdPassed) onRoll()
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (suppressClick.current) return
+        onRoll()
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        gesture.current = { y: e.clientY, dragging: false }
+      }}
+      onPointerMove={(e) => {
+        if (gesture.current.y == null) return
+        if (Math.abs(e.clientY - gesture.current.y) > 8) gesture.current.dragging = true
+      }}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => { gesture.current = { y: null, dragging: false } }}
+      className={`flex w-full touch-pan-x select-none items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/10 bg-zinc-900/50 py-2 text-[11px] text-zinc-400 transition-colors hover:border-amber-400/30 hover:bg-amber-500/[0.07] hover:text-amber-200 ${align === 'top' ? 'mb-1.5' : 'mt-1.5'}`}
+    >
+      {label}
+    </button>
+  )
+}
+
+export default function Schedule({
+  now,
+  today,
+  blocks,
+  events = [],
+  timelineCalendar = '',
+  onToggle,
+  onAdd,
+  onEdit,
+  onToggleEvent,
+  onEditEvent,
+  delay,
+}) {
   const scroller = useRef(null)
+  const scrollIntent = useRef('now')
+  const todayKey = today || dateKey(now)
+  const [currentDate, setCurrentDate] = useState(todayKey)
+  const [direction, setDirection] = useState(0)
+  const prevToday = useRef(todayKey)
+
+  useEffect(() => {
+    if (prevToday.current === todayKey) return
+    const previous = prevToday.current
+    prevToday.current = todayKey
+    setCurrentDate((d) => (d === previous ? todayKey : d))
+  }, [todayKey])
+
   const nowMin = minutesOf(now)
-  const inRange = nowMin >= DAY_START && nowMin < DAY_END
+  const daysFromToday = Math.round((parseKey(currentDate) - parseKey(todayKey)) / DAY_MS)
+  const isToday = daysFromToday === 0
   const timelineMode = !!timelineCalendar
-  const allDayEvents = useMemo(() => (timelineMode ? events.filter((e) => e.allDay) : []), [events, timelineMode])
+
+  const prevKey = dateKey(addDays(parseKey(currentDate), -1))
+  const nextKey = dateKey(addDays(parseKey(currentDate), 1))
+
+  const activeEvents = useMemo(
+    () => events.filter((e) => !e.date || e.date === currentDate),
+    [events, currentDate],
+  )
+  const allDayEvents = useMemo(() => (timelineMode ? activeEvents.filter((e) => e.allDay) : []), [activeEvents, timelineMode])
 
   // In calendar mode the grid is fed strictly by events from the designated timeline calendar.
   const items = useMemo(() => {
-    if (!timelineMode) return blocks
-    return events
+    if (!timelineMode) return isToday ? blocks : []
+    return activeEvents
       .filter((e) => !e.allDay)
       .map((e, i) => {
         const rawStart = e.start ?? DAY_START
@@ -65,7 +148,7 @@ export default function Schedule({ now, blocks, events = [], timelineCalendar = 
         const end = Math.max(start + 1, Math.min(DAY_END, rawEnd))
         return { id: e.id || `${e.uid ?? 'event'}-${i}`, title: e.title, start, dur: end - start, done: !!e.is_completed, type: 'work', event: e }
       })
-  }, [blocks, events, timelineMode])
+  }, [blocks, activeEvents, currentDate, isToday, timelineMode])
 
   const laidOut = useMemo(() => layoutBlocks(items), [items])
   const done = (timelineMode ? [...items.map((b) => b.done), ...allDayEvents.map((e) => !!e.is_completed)] : blocks.filter((b) => b.done)).filter(Boolean).length
@@ -79,21 +162,80 @@ export default function Schedule({ now, blocks, events = [], timelineCalendar = 
     el.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' })
   }, [])
 
-  useEffect(() => scrollToNow(false), [scrollToNow])
+  // An exiting day may detach its node after the new day attaches, so ignore null callbacks.
+  const setScroller = useCallback((node) => {
+    if (node) scroller.current = node
+  }, [])
+
+  const applyScrollIntent = useCallback(() => {
+    const el = scroller.current
+    if (!el) return
+    const intent = scrollIntent.current
+    if (intent === 'bottom') el.scrollTop = el.scrollHeight
+    else if (intent === 'top') el.scrollTop = 0
+    else if (isToday) scrollToNow(intent === 'now-smooth')
+    else el.scrollTop = 0
+    scrollIntent.current = 'now'
+  }, [isToday, scrollToNow])
+
+  useEffect(() => {
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(applyScrollIntent)
+    })
+    return () => {
+      cancelAnimationFrame(first)
+      cancelAnimationFrame(second)
+    }
+  }, [currentDate, applyScrollIntent])
+
+  const rollDay = (delta) => {
+    setDirection(delta)
+    scrollIntent.current = delta > 0 ? 'top' : 'bottom'
+    setCurrentDate((d) => dateKey(addDays(parseKey(d), delta)))
+  }
+
+  const jumpToToday = () => {
+    if (isToday) return
+    setDirection(daysFromToday < 0 ? 1 : -1)
+    scrollIntent.current = 'now-smooth'
+    setCurrentDate(todayKey)
+  }
 
   const nextFree = () => Math.min(DAY_END - SLOT, Math.max(DAY_START, Math.ceil(nowMin / SLOT) * SLOT))
 
+  const dayBadge = daysFromToday < 0
+    ? `◀ Past: ${fmtDateCz(parseKey(currentDate))} (${daysFromToday} days)`
+    : daysFromToday > 0
+      ? `▶ Future: ${fmtDateCz(parseKey(currentDate))} (+${daysFromToday} days)`
+      : ''
+
   return (
-    <Card delay={delay} className={`flex flex-col p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
+    <Card
+      delay={delay}
+      className={`relative flex min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT} ${
+        !isToday ? 'border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' : ''
+      }`}
+      hover={false}
+    >
       <CardHeader
         icon={CalendarClock}
-        title="Today’s timeline"
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{isToday ? 'Today’s timeline' : 'Timeline'}</span>
+            {dayBadge && (
+              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium tabular-nums text-amber-200">
+                {dayBadge}
+              </span>
+            )}
+          </span>
+        }
         right={
           <div className="flex items-center gap-2">
             <button onClick={() => scrollToNow()} aria-label="Jump to now" className="grid h-8 w-8 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100">
               <LocateFixed size={14} />
             </button>
-            <button onClick={() => onAdd(nextFree())} className="btn !px-3 !py-1.5 text-xs">
+            <button onClick={() => onAdd(nextFree(), currentDate)} className="btn !px-3 !py-1.5 text-xs">
               <Plus size={14} />
               Add
             </button>
@@ -104,7 +246,7 @@ export default function Schedule({ now, blocks, events = [], timelineCalendar = 
       {timelineMode && allDayEvents.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {allDayEvents.map((e) => (
-            <div key={e.id || e.uid} className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-300 backdrop-blur-sm">
+            <div key={e.id || e.uid} className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-300">
               <CheckCircle checked={!!e.is_completed} onChange={() => onToggleEvent?.(e)} label={`Mark ${e.title} ${e.is_completed ? 'incomplete' : 'done'}`} size={16} />
               <button type="button" onClick={() => onEditEvent?.(e)} className="max-w-[12rem] truncate hover:text-white">
                 {e.title}
@@ -117,7 +259,11 @@ export default function Schedule({ now, blocks, events = [], timelineCalendar = 
 
       {total === 0 ? (
         <p className="mb-3 rounded-xl border border-dashed border-white/10 px-3.5 py-2.5 text-xs text-zinc-500">
-          {timelineMode ? 'No events in this calendar for today. Tap a time slot to add one.' : 'No blocks scheduled for today. Tap a time slot to add one.'}
+          {timelineMode
+            ? `No events in this calendar for ${isToday ? 'today' : fmtDateCz(parseKey(currentDate))}. Tap a time slot to add one.`
+            : isToday
+              ? 'No blocks scheduled for today. Tap a time slot to add one.'
+              : 'No blocks scheduled for this day. Tap a time slot to add one.'}
         </p>
       ) : (
         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -133,84 +279,119 @@ export default function Schedule({ now, blocks, events = [], timelineCalendar = 
         </div>
       )}
 
-      <div ref={scroller} className="relative -mx-2 h-[480px] min-h-0 overflow-y-auto overscroll-contain rounded-2xl px-2 lg:h-auto lg:flex-1">
-        <div className="relative" style={{ height: SLOTS.length * SLOT_H }}>
-          {/* 30-minute grid — every row is a button that creates a task */}
-          {SLOTS.map((min) => {
-            const hour = min % 60 === 0
-            const past = inRange && min + SLOT <= nowMin
-            return (
-              <button
-                key={min}
-                onClick={() => onAdd(min)}
-                aria-label={`Add task at ${fmtTime(min)}`}
-                style={{ height: SLOT_H }}
-                className={`group relative flex w-full items-start border-t text-left transition-colors hover:bg-white/[0.03] ${hour ? 'border-white/[0.08]' : 'border-dashed border-white/[0.04]'} ${past ? 'opacity-55' : ''}`}
-              >
-                <span className={`w-14 shrink-0 pt-1.5 text-[11px] tabular-nums ${hour ? 'text-zinc-500' : 'text-zinc-700'}`}>{fmtTime(min)}</span>
-                <span className="mt-1.5 flex items-center gap-1 rounded-md px-1.5 text-[11px] text-zinc-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                  <Plus size={11} /> Add at {fmtTime(min)}
-                </span>
-              </button>
-            )
-          })}
+      <div className="relative -mx-2 h-[480px] min-h-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1">
+        <AnimatePresence initial={false} custom={direction}>
+          <motion.div
+            key={currentDate}
+            custom={direction}
+            variants={dayRollVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+            ref={setScroller}
+            className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2"
+          >
+            <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />
 
-          {/* blocks */}
-          <div className="pointer-events-none absolute bottom-0 left-14 right-0 top-0">
-            <AnimatePresence initial={false}>
-              {laidOut.map(({ block: b, col, cols }) => {
-                const tone = TONES[BLOCK_TYPES[b.type]?.tone ?? 'accent']
-                const h = Math.max(22, (b.dur / SLOT) * SLOT_H - 3)
-                const top = Math.min(yOf(b.start) + 1, SLOTS.length * SLOT_H - h - 1)
-                const compact = h < 56
+            <div className="relative w-full min-w-0" style={{ height: SLOTS.length * SLOT_H }}>
+              {/* 30-minute grid — every row is a button that creates a task */}
+              {SLOTS.map((min) => {
+                const hour = min % 60 === 0
+                const past = isToday && min + SLOT <= nowMin
                 return (
-                  <motion.div
-                    key={b.id}
-                    layout
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: b.done ? 0.55 : 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.94 }}
-                    transition={{ duration: 0.25 }}
-                    whileHover={{ scale: 1.01 }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Edit ${b.title}`}
-                    onClick={() => (timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
-                    className={`pointer-events-auto absolute cursor-pointer overflow-hidden rounded-xl border backdrop-blur-sm transition-colors ${tone.box}`}
-                    style={{ top, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
+                  <button
+                    key={min}
+                    onClick={() => onAdd(min, currentDate)}
+                    aria-label={`Add task at ${fmtTime(min)}`}
+                    style={{ height: SLOT_H }}
+                    className={`group relative flex w-full items-start border-t text-left transition-colors hover:bg-white/[0.03] ${hour ? 'border-white/[0.08]' : 'border-dashed border-white/[0.04]'} ${past ? 'opacity-55' : ''}`}
                   >
-                    <span className={`absolute inset-y-0 left-0 w-[3px] ${tone.bar}`} />
-                    <div className={`flex h-full gap-2.5 pl-3.5 pr-2.5 ${compact ? 'items-center' : 'items-start pt-2.5'}`}>
-                      <CheckCircle checked={b.done} onChange={() => (timelineMode ? onToggleEvent?.(b.event) : onToggle(b.id))} label={`Mark ${b.title} ${b.done ? 'incomplete' : 'done'}`} size={20} tone={tone.check} />
-                      <div className="min-w-0 flex-1">
-                        <p className={`truncate text-[13px] font-medium leading-tight ${b.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}>{b.title}</p>
-                        <p className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">
-                          {fmtTime(b.start)}–{fmtTime(b.start + b.dur)} · {b.dur} min
-                        </p>
-                      </div>
-                      {b.type === 'workout' && !compact && <Dumbbell size={14} className="mt-0.5 shrink-0 text-gold/80" />}
-                    </div>
-                  </motion.div>
+                    <span className={`w-14 shrink-0 pt-1.5 text-[11px] tabular-nums ${hour ? 'text-zinc-500' : 'text-zinc-700'}`}>{fmtTime(min)}</span>
+                    <span className="mt-1.5 flex items-center gap-1 rounded-md px-1.5 text-[11px] text-zinc-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                      <Plus size={11} /> Add at {fmtTime(min)}
+                    </span>
+                  </button>
                 )
               })}
-            </AnimatePresence>
 
-            {/* current-time indicator */}
-            {inRange && (
-              <div className="pointer-events-none absolute -left-14 right-0 z-10 flex items-center" style={{ top: yOf(nowMin) }}>
-                <span className="w-14 -translate-y-1/2 pr-1.5 text-right">
-                  <span className="rounded-md bg-blush/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink-950">{fmtTime(nowMin)}</span>
-                </span>
-                <span className="relative -ml-px h-2 w-2 -translate-y-1/2 rounded-full bg-blush">
-                  <span className="absolute inset-0 animate-pulseRing rounded-full bg-blush" />
-                </span>
-                <span className="h-px flex-1 -translate-y-1/2 bg-gradient-to-r from-blush/80 to-blush/0" />
+              {/* blocks */}
+              <div className="pointer-events-none absolute bottom-0 left-14 right-0 top-0">
+                <AnimatePresence initial={false}>
+                  {laidOut.map(({ block: b, col, cols }) => {
+                    const tone = TONES[BLOCK_TYPES[b.type]?.tone ?? 'accent']
+                    const h = Math.max(22, (b.dur / SLOT) * SLOT_H - 3)
+                    const top = Math.min(yOf(b.start) + 1, SLOTS.length * SLOT_H - h - 1)
+                    const compact = h < 56
+                    return (
+                      <motion.div
+                        key={b.id}
+                        layout
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: b.done ? 0.55 : 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        transition={{ duration: 0.25 }}
+                        whileHover={{ scale: 1.01 }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Edit ${b.title}`}
+                        onClick={() => (timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
+                        className={`pointer-events-auto absolute cursor-pointer overflow-hidden rounded-xl border transition-colors md:backdrop-blur-sm ${tone.box}`}
+                        style={{ top, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
+                      >
+                        <span className={`absolute inset-y-0 left-0 w-[3px] ${tone.bar}`} />
+                        <div className={`flex h-full gap-2.5 pl-3.5 pr-2.5 ${compact ? 'items-center' : 'items-start pt-2.5'}`}>
+                          <CheckCircle checked={b.done} onChange={() => (timelineMode ? onToggleEvent?.(b.event) : onToggle(b.id))} label={`Mark ${b.title} ${b.done ? 'incomplete' : 'done'}`} size={20} tone={tone.check} />
+                          <div className="min-w-0 flex-1">
+                            <p className={`truncate text-[13px] font-medium leading-tight ${b.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}>{b.title}</p>
+                            <p className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">
+                              {fmtTime(b.start)}–{fmtTime(b.start + b.dur)} · {b.dur} min
+                            </p>
+                          </div>
+                          {b.type === 'workout' && !compact && <Dumbbell size={14} className="mt-0.5 shrink-0 text-gold/80" />}
+                        </div>
+                      </motion.div>
+                    )
+                  })}
+                </AnimatePresence>
+
+                {/* current-time indicator (today only) */}
+                {isToday && nowMin >= DAY_START && nowMin < DAY_END && (
+                  <div data-now-indicator className="pointer-events-none absolute -left-14 right-0 z-10 flex items-center" style={{ top: yOf(nowMin) }}>
+                    <span className="w-14 -translate-y-1/2 pr-1.5 text-right">
+                      <span className="rounded-md bg-blush/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink-950">{fmtTime(nowMin)}</span>
+                    </span>
+                    <span className="relative -ml-px h-2 w-2 -translate-y-1/2 rounded-full bg-blush">
+                      <span className="absolute inset-0 animate-pulseRing rounded-full bg-blush" />
+                    </span>
+                    <span className="h-px flex-1 -translate-y-1/2 bg-gradient-to-r from-blush/80 to-blush/0" />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
+            </div>
+
+            <RollBanner delta={1} align="bottom" label={`↓ Roll into ${fmtDateCz(parseKey(nextKey))}`} onRoll={() => rollDay(1)} />
+          </motion.div>
+        </AnimatePresence>
       </div>
+
+      {!isToday && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex justify-center px-4">
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            onClick={jumpToToday}
+            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-zinc-950/90 px-4 py-2 text-xs font-medium text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.15)] transition-colors hover:bg-amber-500/15"
+          >
+            <span aria-hidden>⚡</span>
+            Jump to Today
+          </motion.button>
+        </div>
+      )}
     </Card>
   )
 }
