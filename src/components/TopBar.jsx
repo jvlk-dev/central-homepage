@@ -26,7 +26,7 @@ export default function TopBar({ now, canInstall, onInstall, onOpenSettings }) {
             Install
           </button>
         )}
-        <motion.button whileTap={{ scale: 0.9, rotate: 30 }} whileHover={{ rotate: 45 }} onClick={() => onOpenSettings()} aria-label="Open settings" className="grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-white/[0.05] text-zinc-300 backdrop-blur-xl transition-colors hover:bg-white/10">
+        <motion.button whileTap={{ scale: 0.9, rotate: 30 }} whileHover={{ rotate: 45 }} onClick={() => onOpenSettings()} aria-label="Open settings" className="grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-slate-900/80 text-zinc-300 transition-colors hover:bg-white/10 md:bg-white/[0.05] md:backdrop-blur-xl">
           <Settings2 size={18} />
         </motion.button>
       </div>

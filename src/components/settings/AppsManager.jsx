@@ -5,6 +5,7 @@ import ColorPicker from '../ColorPicker'
 import IconPicker from '../IconPicker'
 import { AppIcon } from '../../lib/icons'
 import { move, remove, upsert } from '../../lib/collections'
+import { isPrimaryPointer } from '../../lib/mouse'
 import { toHttpUrl, uid } from '../../lib/time'
 
 const NEW = 'new'
@@ -70,7 +71,7 @@ function AppRow({ app, index, count, editing, onEdit, onSave, onCancel, onDelete
         <AppForm initial={app} onSave={onSave} onCancel={onCancel} />
       ) : (
         <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.03] py-2 pl-2 pr-1.5">
-          <span onPointerDown={(e) => controls.start(e)} className="hidden shrink-0 cursor-grab touch-none text-zinc-600 hover:text-zinc-300 active:cursor-grabbing md:block" aria-hidden>
+          <span onPointerDown={(e) => isPrimaryPointer(e) && controls.start(e)} className="hidden shrink-0 cursor-grab touch-none text-zinc-600 hover:text-zinc-300 active:cursor-grabbing md:block" aria-hidden>
             <GripVertical size={16} />
           </span>
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border" style={{ color, borderColor: `color-mix(in srgb, ${color} 28%, transparent)`, backgroundColor: `color-mix(in srgb, ${color} 13%, transparent)` }}>

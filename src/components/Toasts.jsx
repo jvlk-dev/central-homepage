@@ -13,7 +13,7 @@ export default function Toasts({ toasts }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-            className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-2xl border border-white/10 bg-ink-700/90 px-4 py-3 shadow-glass backdrop-blur-xl"
+            className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-2xl border border-white/10 bg-ink-700/95 px-4 py-3 shadow-glass md:bg-ink-700/90 md:backdrop-blur-xl"
           >
             <CircleCheck size={16} className="mt-0.5 shrink-0 text-sage" />
             <div className="min-w-0">

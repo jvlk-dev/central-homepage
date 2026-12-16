@@ -46,8 +46,8 @@ export const WALLPAPER_MAX_BYTES = 15 * 1024 * 1024
 export async function uploadWallpaper(file) {
   const form = new FormData()
   form.append('file', file)
-  const { url } = await request('/api/upload/wallpaper', { method: 'POST', form, timeout: 60_000 })
-  return url
+  const { url, mobileUrl } = await request('/api/upload/wallpaper', { method: 'POST', form, timeout: 60_000 })
+  return { url, mobileUrl: mobileUrl || '' }
 }
 
 /* ---------- QuickLaunch icons ---------- */

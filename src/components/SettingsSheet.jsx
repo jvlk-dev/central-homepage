@@ -58,7 +58,8 @@ function WallpaperPicker({ url, onChange }) {
     setBusy(true)
     setError('')
     try {
-      onChange(await uploadWallpaper(file))
+      const uploaded = await uploadWallpaper(file)
+      onChange(uploaded)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not reach the server, so the image was not uploaded.')
     } finally {
@@ -126,11 +127,11 @@ export default function SettingsSheet({ open, onClose, section, settings, update
       </Section>
 
       <Section title="Background">
-        <WallpaperPicker url={bg.url} onChange={(url) => update({ background: { url } })} />
+        <WallpaperPicker url={bg.url} onChange={({ url, mobileUrl }) => update({ background: { url, mobileUrl } })} />
         <Range label="Blur" value={bg.blur} min={0} max={32} unit="px" onChange={(blur) => update({ background: { blur } })} />
         <Range label="Darkness" value={bg.darkness} min={0} max={95} unit="%" onChange={(darkness) => update({ background: { darkness } })} />
         {bg.url && (
-          <button onClick={() => update({ background: { url: '' } })} className="text-xs text-zinc-500 hover:text-zinc-300">
+          <button onClick={() => update({ background: { url: '', mobileUrl: '' } })} className="text-xs text-zinc-500 hover:text-zinc-300">
             Remove background image
           </button>
         )}

@@ -3,7 +3,7 @@ import { PRAGUE } from './solar'
 /** Preference defaults. Merged under whatever the server has stored, so settings added later still get a value. */
 export const defaultSettings = () => ({
   timeOverride: 'auto', // auto | morning | afternoon | evening — previews the greeting
-  background: { url: '', blur: 8, darkness: 55 },
+  background: { url: '', mobileUrl: '', blur: 8, darkness: 55 },
   widgets: { calendar: true, countdowns: true, serverPulse: true, news: true },
   briefing: { weather: true, agenda: true, maintenance: true, news: true },
   location: { ...PRAGUE }, // weather + daylight location: { name, lat, lon, tz }

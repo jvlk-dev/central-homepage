@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Background from './components/Background'
 import BlockEditor from './components/BlockEditor'
 import CalendarPanel from './components/CalendarPanel'
@@ -25,7 +25,7 @@ import { ApiError, calendarApi, timelineApi } from './lib/api'
 import { isRemoteCalendar, toCreatePayload } from './lib/remoteEvents'
 import { hydrateSettings } from './lib/settings'
 import { isUnfinishedTask, normalizeCalendarId } from './lib/timeline'
-import { dateKey, periodOf, toHttpUrl, uid } from './lib/time'
+import { DAY_END, DAY_START, EVENT_SLOT, dateKey, defaultEventTimes, periodOf, toHttpUrl, uid } from './lib/time'
 
 const objectOrEmpty = (stored) => (stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {})
 const errorText = (e) => (e instanceof ApiError ? e.message : 'Could not reach the server.')
@@ -43,6 +43,15 @@ export default function App() {
   const [countdowns, setCountdowns] = data.countdowns
   const [todos, setTodos] = data.todos
   const [triageDismissed, setTriageDismissed] = useLocalStorage('central.triage.dismissed', null, objectOrEmpty)
+  const [timelineDate, setTimelineDate] = useState(today)
+  const prevToday = useRef(today)
+
+  useEffect(() => {
+    if (prevToday.current === today) return
+    const previous = prevToday.current
+    prevToday.current = today
+    setTimelineDate((d) => (d === previous ? today : d))
+  }, [today])
 
   // Everything the UI shows is own + synced from Nextcloud (read-only, fetched by the server).
   const remote = useRemoteCalendar(today)
@@ -53,9 +62,9 @@ export default function App() {
   const timelineEvents = useMemo(
     () =>
       selectedTimelineCalendar
-        ? remote.events.filter((e) => e.date === today && normalizeCalendarId(e.remoteCalendarId ?? e.calendarId) === selectedTimelineCalendar)
+        ? remote.events.filter((e) => e.date === timelineDate && normalizeCalendarId(e.remoteCalendarId ?? e.calendarId) === selectedTimelineCalendar)
         : [],
-    [remote.events, today, selectedTimelineCalendar],
+    [remote.events, timelineDate, selectedTimelineCalendar],
   )
   const briefing = useBriefing()
   const weather = useWeather(settings.location)
@@ -157,7 +166,8 @@ export default function App() {
       openSettings('settings-calendar-integration')
       return
     }
-    setEventEditor({ open: true, event: { id: '', title: '', calendarId: writableCalendars[0].id, date, allDay: false, start: 9 * 60, end: 10 * 60, note: '', yearly: false } })
+    const { start, end } = defaultEventTimes(now)
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: writableCalendars[0].id, date: date || today, allDay: false, start, end, note: '', yearly: false } })
   }
   const closeEventEditor = useCallback(() => setEventEditor((e) => ({ ...e, open: false })), [])
 
@@ -185,17 +195,20 @@ export default function App() {
     notify({ title: 'Event removed' })
   }
 
-  /* ---------- today's timeline (bound Nextcloud calendar + completion overlay) ---------- */
-  const openNewTimelineEvent = (startMin = 9 * 60) => {
+  /* ---------- timeline (bound Nextcloud calendar + completion overlay) ---------- */
+  const openNewTimelineEvent = (startMin, date) => {
     const target = remote.calendars.find((c) => c.serverId === selectedTimelineCalendar)
     if (!target) {
       notify({ title: 'Daily Timeline Calendar not found', body: 'Pick a synced Nextcloud calendar in Customize.' })
       openSettings('settings-timeline')
       return
     }
-    const start = Math.min(Math.max(0, startMin ?? 9 * 60), 23 * 60)
-    const end = Math.min(23 * 60 + 59, start + 60)
-    setEventEditor({ open: true, event: { id: '', title: '', calendarId: target.id, date: today, allDay: false, start, end, note: '', yearly: false } })
+    const fallback = defaultEventTimes(now)
+    const rawStart = Number.isFinite(startMin) ? startMin : fallback.start
+    const start = Math.min(Math.max(DAY_START, rawStart), DAY_END - EVENT_SLOT)
+    const end = Math.min(DAY_END, start + EVENT_SLOT)
+    const targetDate = typeof date === 'string' && date ? date : timelineDate || today
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: target.id, date: targetDate, allDay: false, start, end, note: '', yearly: false } })
   }
 
   const toggleTimelineEvent = async (event) => {
@@ -338,6 +351,8 @@ export default function App() {
             <div className={widgets.calendar ? 'lg:col-span-5' : 'lg:col-span-12'}>
               <Schedule
                 now={now}
+                date={selectedTimelineCalendar ? timelineDate : today}
+                today={today}
                 blocks={blocks}
                 events={timelineEvents}
                 timelineCalendar={selectedTimelineCalendar}
@@ -346,6 +361,7 @@ export default function App() {
                 onEdit={(block) => setBlockEditor({ open: true, block })}
                 onToggleEvent={toggleTimelineEvent}
                 onEditEvent={(event) => setEventEditor({ open: true, event })}
+                onChangeDate={selectedTimelineCalendar ? setTimelineDate : undefined}
                 delay={0.12}
               />
             </div>

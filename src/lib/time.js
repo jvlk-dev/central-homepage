@@ -1,5 +1,6 @@
-export const DAY_START = 6 * 60 // timeline starts 06:00
-export const DAY_END = 24 * 60 // ...and runs to midnight
+export const DAY_START = 0 // full 24-hour timeline
+export const DAY_END = 24 * 60 // ...through midnight
+export const EVENT_SLOT = 30 // quick-add events align to 30-minute blocks
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -7,6 +8,15 @@ const pad = (n) => String(n).padStart(2, '0')
 export const fmtTime = (min) => `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60)}`
 
 export const minutesOf = (date) => date.getHours() * 60 + date.getMinutes()
+
+/** Round up to the next 30-minute boundary (14:00 stays 14:00, 14:12 becomes 14:30). */
+export const roundUpToSlot = (minutes, slot = EVENT_SLOT) => Math.ceil(minutes / slot) * slot
+
+/** Default quick-add window: next 30-minute boundary, 30 minutes long, clamped inside the day. */
+export function defaultEventTimes(date = new Date()) {
+  const start = Math.min(roundUpToSlot(minutesOf(date)), DAY_END - EVENT_SLOT)
+  return { start, end: start + EVENT_SLOT }
+}
 
 /** Local-date key (YYYY-MM-DD) — not toISOString, which would shift across midnight in UTC. */
 export const dateKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
