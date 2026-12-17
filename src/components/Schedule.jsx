@@ -110,6 +110,7 @@ export default function Schedule({
 }) {
   const scroller = useRef(null)
   const scrollIntent = useRef('now')
+  const rollLock = useRef(false)
   const todayKey = today || dateKey(now)
   const [currentDate, setCurrentDate] = useState(todayKey)
   const [direction, setDirection] = useState(0)
@@ -190,10 +191,31 @@ export default function Schedule({
   }, [currentDate, applyScrollIntent])
 
   const rollDay = (delta) => {
+    if (rollLock.current) return
+    rollLock.current = true
+    setTimeout(() => { rollLock.current = false }, 420)
     setDirection(delta)
     scrollIntent.current = delta > 0 ? 'top' : 'bottom'
     setCurrentDate((d) => dateKey(addDays(parseKey(d), delta)))
   }
+
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return undefined
+    const onWheel = (e) => {
+      if (e.ctrlKey || rollLock.current) return
+      const atTop = el.scrollTop <= 1
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      const scrollingUp = e.deltaY < 0
+      const scrollingDown = e.deltaY > 0
+      if ((atTop && scrollingUp) || (atBottom && scrollingDown)) {
+        e.preventDefault()
+        rollDay(scrollingDown ? 1 : -1)
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [currentDate])
 
   const jumpToToday = () => {
     if (isToday) return
@@ -213,7 +235,7 @@ export default function Schedule({
   return (
     <Card
       delay={delay}
-      className={`relative flex min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT} ${
+      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden overscroll-contain p-5 md:p-6 ${ROW_HEIGHT} ${
         !isToday ? 'border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' : ''
       }`}
       hover={false}
@@ -279,7 +301,7 @@ export default function Schedule({
         </div>
       )}
 
-      <div className="relative -mx-2 h-[480px] min-h-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1">
+      <div className="relative -mx-2 h-[480px] min-h-0 shrink-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1 lg:shrink">
         <AnimatePresence initial={false} custom={direction}>
           <motion.div
             key={currentDate}
