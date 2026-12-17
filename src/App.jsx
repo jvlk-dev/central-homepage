@@ -313,7 +313,7 @@ export default function App() {
     <div className="min-h-dvh">
       <Background {...settings.background} />
 
-      <main className="mx-auto max-w-[1500px] px-4 pb-16 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-8">
+      <main className="mx-auto max-w-[1500px] px-4 pb-24 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-8">
         <TopBar now={now} canInstall={!!installEvent} onInstall={install} onOpenSettings={() => openSettings()} />
 
         <div className="space-y-4 md:space-y-5">
@@ -339,7 +339,7 @@ export default function App() {
           />
 
           <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
-            <div className={widgets.calendar ? 'min-w-0 lg:col-span-5' : 'min-w-0 lg:col-span-12'}>
+            <div className={widgets.calendar ? 'min-w-0 overflow-hidden lg:col-span-5' : 'min-w-0 overflow-hidden lg:col-span-12'}>
               <Schedule
                 now={now}
                 today={today}
@@ -355,7 +355,7 @@ export default function App() {
               />
             </div>
             {widgets.calendar && (
-              <div className="min-w-0 lg:col-span-7">
+              <div className="min-w-0 overflow-hidden lg:col-span-7">
                 <CalendarPanel now={now} events={events} calendars={calendars} syncError={remote.error} onAdd={openNewEvent} onEdit={(event) => setEventEditor({ open: true, event })} delay={0.16} />
               </div>
             )}
