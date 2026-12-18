@@ -115,6 +115,7 @@ export default function Schedule({
   delay,
 }) {
   const scroller = useRef(null)
+  const scrollFrame = useRef(null)
   const scrollIntent = useRef('now')
   const rollLock = useRef(false)
   const todayKey = today || dateKey(now)
@@ -171,7 +172,11 @@ export default function Schedule({
 
   // An exiting day may detach its node after the new day attaches, so ignore null callbacks.
   const setScroller = useCallback((node) => {
-    if (node) scroller.current = node
+    if (!node) return
+    scroller.current = node
+    const intent = scrollIntent.current
+    if (intent === 'top') node.scrollTop = 0
+    else if (intent === 'bottom') node.scrollTop = node.scrollHeight
   }, [])
 
   const applyScrollIntent = useCallback(() => {
@@ -207,7 +212,8 @@ export default function Schedule({
 
   useEffect(() => {
     const el = scroller.current
-    if (!el) return undefined
+    const frame = scrollFrame.current
+    if (!el || !frame) return undefined
     const onWheel = (e) => {
       if (e.ctrlKey || rollLock.current) return
       const atTop = el.scrollTop <= 1
@@ -218,6 +224,25 @@ export default function Schedule({
         e.preventDefault()
         rollDay(scrollingDown ? 1 : -1)
       }
+    }
+
+    // During the day slide both scrollers are translated out from under the pointer, so
+    // wheel events can land on the wrapper or the exiting day. Route them to the active day.
+    const onFrameWheel = (e) => {
+      if (e.defaultPrevented || e.ctrlKey) return
+      const active = scroller.current
+      if (!active || active.contains(e.target)) return
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? active.clientHeight : 1
+      const delta = e.deltaY * unit
+      if (!delta) return
+      e.preventDefault()
+      const atTop = active.scrollTop <= 1
+      const atBottom = active.scrollTop + active.clientHeight >= active.scrollHeight - 1
+      if ((atTop && delta < 0) || (atBottom && delta > 0)) {
+        if (!rollLock.current) rollDay(delta > 0 ? 1 : -1)
+        return
+      }
+      active.scrollTop += delta
     }
 
     let touch = null
@@ -252,12 +277,14 @@ export default function Schedule({
     const clearTouch = () => { touch = null }
 
     el.addEventListener('wheel', onWheel, { passive: false })
+    frame.addEventListener('wheel', onFrameWheel, { passive: false })
     el.addEventListener('touchstart', onTouchStart, { passive: true })
     el.addEventListener('touchmove', onTouchMove, { passive: false })
     el.addEventListener('touchend', clearTouch)
     el.addEventListener('touchcancel', clearTouch)
     return () => {
       el.removeEventListener('wheel', onWheel)
+      frame.removeEventListener('wheel', onFrameWheel)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', clearTouch)
@@ -349,7 +376,7 @@ export default function Schedule({
         </div>
       )}
 
-      <div className="relative -mx-2 h-[480px] min-h-0 shrink-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1 lg:shrink">
+      <div ref={scrollFrame} className="relative -mx-2 h-[480px] min-h-0 shrink-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1 lg:shrink">
         <AnimatePresence initial={false} custom={direction}>
           <motion.div
             key={currentDate}
