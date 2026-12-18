@@ -116,6 +116,7 @@ export default function Schedule({
 }) {
   const scroller = useRef(null)
   const scrollFrame = useRef(null)
+  const cardRef = useRef(null)
   const scrollIntent = useRef('now')
   const rollLock = useRef(false)
   const todayKey = today || dateKey(now)
@@ -213,25 +214,19 @@ export default function Schedule({
   useEffect(() => {
     const el = scroller.current
     const frame = scrollFrame.current
-    if (!el || !frame) return undefined
-    const onWheel = (e) => {
-      if (e.ctrlKey || rollLock.current) return
-      const atTop = el.scrollTop <= 1
-      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
-      const scrollingUp = e.deltaY < 0
-      const scrollingDown = e.deltaY > 0
-      if ((atTop && scrollingUp) || (atBottom && scrollingDown)) {
-        e.preventDefault()
-        rollDay(scrollingDown ? 1 : -1)
-      }
-    }
+    const card = cardRef.current
+    if (!el || !frame || !card) return undefined
 
-    // During the day slide both scrollers are translated out from under the pointer, so
-    // wheel events can land on the wrapper or the exiting day. Route them to the active day.
-    const onFrameWheel = (e) => {
+    // Native wheel scrolling latches to the scroller hit at gesture start; during a day roll
+    // that node is translated away and replaced, which stalls scrolling until the latch clears.
+    // Drive the active scroller ourselves so wheel scrolling is independent of hit testing.
+    const onWheel = (e) => {
       if (e.defaultPrevented || e.ctrlKey) return
       const active = scroller.current
-      if (!active || active.contains(e.target)) return
+      if (!active) return
+      const rect = scrollFrame.current?.getBoundingClientRect()
+      if (!rect) return
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? active.clientHeight : 1
       const delta = e.deltaY * unit
       if (!delta) return
@@ -276,15 +271,13 @@ export default function Schedule({
     }
     const clearTouch = () => { touch = null }
 
-    el.addEventListener('wheel', onWheel, { passive: false })
-    frame.addEventListener('wheel', onFrameWheel, { passive: false })
+    card.addEventListener('wheel', onWheel, { passive: false, capture: true })
     el.addEventListener('touchstart', onTouchStart, { passive: true })
     el.addEventListener('touchmove', onTouchMove, { passive: false })
     el.addEventListener('touchend', clearTouch)
     el.addEventListener('touchcancel', clearTouch)
     return () => {
-      el.removeEventListener('wheel', onWheel)
-      frame.removeEventListener('wheel', onFrameWheel)
+      card.removeEventListener('wheel', onWheel, { capture: true })
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', clearTouch)
@@ -309,6 +302,7 @@ export default function Schedule({
 
   return (
     <Card
+      ref={cardRef}
       delay={delay}
       className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden overscroll-contain p-5 md:p-6 ${ROW_HEIGHT} ${
         !isToday ? 'border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' : ''
