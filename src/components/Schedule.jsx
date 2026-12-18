@@ -213,8 +213,50 @@ export default function Schedule({
         rollDay(scrollingDown ? 1 : -1)
       }
     }
+
+    let touch = null
+    const onTouchStart = (e) => {
+      if (e.touches.length !== 1) {
+        touch = null
+        return
+      }
+      touch = { y: e.touches[0].clientY, scrollTop: el.scrollTop, consumed: false }
+    }
+    const onTouchMove = (e) => {
+      if (!touch || touch.consumed || e.touches.length !== 1 || rollLock.current) return
+      const scrollDelta = touch.y - e.touches[0].clientY
+      if (!scrollDelta) return
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+      const desired = touch.scrollTop + scrollDelta
+      const overDown = desired - maxScroll
+      const overUp = -desired
+      const atTop = el.scrollTop <= 1
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      if ((atBottom && scrollDelta > 0) || (atTop && scrollDelta < 0)) e.preventDefault()
+      if (overDown >= ROLL_THRESHOLD) {
+        touch.consumed = true
+        e.preventDefault()
+        rollDay(1)
+      } else if (overUp >= ROLL_THRESHOLD) {
+        touch.consumed = true
+        e.preventDefault()
+        rollDay(-1)
+      }
+    }
+    const clearTouch = () => { touch = null }
+
     el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', clearTouch)
+    el.addEventListener('touchcancel', clearTouch)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', clearTouch)
+      el.removeEventListener('touchcancel', clearTouch)
+    }
   }, [currentDate])
 
   const jumpToToday = () => {
