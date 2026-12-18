@@ -59,11 +59,13 @@ function RollBanner({ delta, label, onRoll, align }) {
   const gesture = useRef({ y: null, dragging: false })
   const suppressClick = useRef(false)
 
+  const resetGesture = () => { gesture.current = { y: null, dragging: false } }
+
   const handlePointerUp = (e) => {
     if (gesture.current.y == null) return
     const dy = e.clientY - gesture.current.y
     const moved = gesture.current.dragging || Math.abs(dy) > 8
-    gesture.current = { y: null, dragging: false }
+    resetGesture()
     if (!moved) return
     suppressClick.current = true
     setTimeout(() => { suppressClick.current = false }, 60)
@@ -80,6 +82,9 @@ function RollBanner({ delta, label, onRoll, align }) {
       }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
+        // Mouse pointer events do not capture implicitly like touch does; without capture,
+        // moving past the threshold leaves the button and the release is never observed.
+        e.currentTarget.setPointerCapture?.(e.pointerId)
         gesture.current = { y: e.clientY, dragging: false }
       }}
       onPointerMove={(e) => {
@@ -87,7 +92,8 @@ function RollBanner({ delta, label, onRoll, align }) {
         if (Math.abs(e.clientY - gesture.current.y) > 8) gesture.current.dragging = true
       }}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => { gesture.current = { y: null, dragging: false } }}
+      onPointerCancel={resetGesture}
+      onLostPointerCapture={resetGesture}
       className={`flex w-full touch-pan-x select-none items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/10 bg-zinc-900/50 py-2 text-[11px] text-zinc-400 transition-colors hover:border-amber-400/30 hover:bg-amber-500/[0.07] hover:text-amber-200 ${align === 'top' ? 'mb-1.5' : 'mt-1.5'}`}
     >
       {label}
