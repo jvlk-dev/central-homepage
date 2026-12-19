@@ -381,7 +381,7 @@ export default function Schedule({
             exit="exit"
             transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
             ref={setScroller}
-            className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2"
+            className="absolute inset-0 overflow-y-auto overflow-x-hidden px-2"
           >
             <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />
 
