@@ -179,8 +179,9 @@ const TimelineView = forwardRef(function TimelineView(
   const total = timelineMode ? items.length + allDayEvents.length : blocks.length
   const workoutMins = timelineMode ? 0 : blocks.filter((b) => b.type === 'workout').reduce((s, b) => s + b.dur, 0)
 
-  const windowStart = Math.min(Math.max(Math.floor(nowMin / SLOT) * SLOT, DAY_START), DAY_END - SLOT)
-  const windowEnd = Math.min(windowStart + PREVIEW_HOURS * 60, DAY_END)
+  const previewSpan = PREVIEW_HOURS * 60
+  const windowStart = Math.min(Math.max(Math.floor(nowMin / SLOT) * SLOT, DAY_START), DAY_END - previewSpan)
+  const windowEnd = windowStart + previewSpan
   const previewSlots = useMemo(() => SLOTS.filter((min) => min >= windowStart && min < windowEnd), [windowStart, windowEnd])
   const windowHeight = previewSlots.length * SLOT_H
   const previewMinutes = windowEnd - windowStart
