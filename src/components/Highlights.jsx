@@ -52,7 +52,7 @@ export default function Highlights({ now, events, calendars, notices, todos, onT
         <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] tabular-nums text-zinc-400">{count}</span>
       </div>
 
-      <ul className="max-h-60 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 lg:max-h-none lg:min-h-[9rem]">
+      <ul className="max-h-60 min-h-0 flex-1 overflow-y-auto px-2 pb-1 lg:max-h-none lg:min-h-[9rem]">
         <AnimatePresence initial={false}>
           {milestones.map((e) => {
             const cal = calendars.find((c) => c.id === e.calendarId)
