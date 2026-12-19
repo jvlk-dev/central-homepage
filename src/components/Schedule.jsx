@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarClock, Dumbbell, LocateFixed, Plus } from 'lucide-react'
 import Card, { CardHeader } from './Card'
 import CheckCircle from './CheckCircle'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { BLOCK_TYPES } from '../data/options'
 import { ROW_HEIGHT } from '../lib/layout'
 import { DAY_END, DAY_START, addDays, dateKey, fmtDateCz, fmtTime, minutesOf, parseKey } from '../lib/time'
@@ -94,7 +95,7 @@ function RollBanner({ delta, label, onRoll, align }) {
       onPointerUp={handlePointerUp}
       onPointerCancel={resetGesture}
       onLostPointerCapture={resetGesture}
-      className={`flex w-full touch-pan-x select-none items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/10 bg-zinc-900/50 py-2 text-[11px] text-zinc-400 transition-colors hover:border-amber-400/30 hover:bg-amber-500/[0.07] hover:text-amber-200 ${align === 'top' ? 'mb-1.5' : 'mt-1.5'}`}
+      className={`flex w-full touch-pan-y select-none items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/10 bg-zinc-900/50 py-2 text-[11px] text-zinc-400 transition-colors hover:border-amber-400/30 hover:bg-amber-500/[0.07] hover:text-amber-200 lg:touch-pan-x ${align === 'top' ? 'mb-1.5' : 'mt-1.5'}`}
     >
       {label}
     </button>
@@ -114,6 +115,7 @@ export default function Schedule({
   onEditEvent,
   delay,
 }) {
+  const desktop = useMediaQuery('(min-width: 1024px)')
   const scroller = useRef(null)
   const scrollFrame = useRef(null)
   const cardRef = useRef(null)
@@ -165,11 +167,15 @@ export default function Schedule({
   const workoutMins = timelineMode ? 0 : blocks.filter((b) => b.type === 'workout').reduce((s, b) => s + b.dur, 0)
 
   const scrollToNow = useCallback((smooth = true) => {
+    if (!desktop) {
+      cardRef.current?.querySelector('[data-now-indicator]')?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' })
+      return
+    }
     const el = scroller.current
     if (!el) return
     const target = Math.max(0, yOf(Math.min(Math.max(minutesOf(new Date()), DAY_START), DAY_END)) - el.clientHeight / 3)
     el.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' })
-  }, [])
+  }, [desktop])
 
   // An exiting day may detach its node after the new day attaches, so ignore null callbacks.
   const setScroller = useCallback((node) => {
@@ -181,6 +187,10 @@ export default function Schedule({
   }, [])
 
   const applyScrollIntent = useCallback(() => {
+    if (!desktop) {
+      scrollIntent.current = 'now'
+      return
+    }
     const el = scroller.current
     if (!el) return
     const intent = scrollIntent.current
@@ -189,7 +199,7 @@ export default function Schedule({
     else if (isToday) scrollToNow(intent === 'now-smooth')
     else el.scrollTop = 0
     scrollIntent.current = 'now'
-  }, [isToday, scrollToNow])
+  }, [desktop, isToday, scrollToNow])
 
   useEffect(() => {
     let second = 0
@@ -212,6 +222,7 @@ export default function Schedule({
   }
 
   useEffect(() => {
+    if (!desktop) return undefined
     const el = scroller.current
     const frame = scrollFrame.current
     const card = cardRef.current
@@ -283,7 +294,7 @@ export default function Schedule({
       el.removeEventListener('touchend', clearTouch)
       el.removeEventListener('touchcancel', clearTouch)
     }
-  }, [currentDate])
+  }, [currentDate, desktop])
 
   const jumpToToday = () => {
     if (isToday) return
@@ -299,6 +310,101 @@ export default function Schedule({
     : daysFromToday > 0
       ? `▶ Future: ${fmtDateCz(parseKey(currentDate))} (+${daysFromToday} days)`
       : ''
+
+  const dayPanel = (
+    <motion.div
+      key={desktop ? currentDate : 'day'}
+      custom={direction}
+      variants={desktop ? dayRollVariants : undefined}
+      initial={desktop ? 'enter' : false}
+      animate={desktop ? 'center' : undefined}
+      exit={desktop ? 'exit' : undefined}
+      transition={desktop ? { duration: 0.36, ease: [0.22, 1, 0.36, 1] } : undefined}
+      ref={setScroller}
+      className="relative overflow-x-hidden px-2 lg:absolute lg:inset-0 lg:overflow-y-auto"
+    >
+      <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />
+
+      <div className="relative w-full min-w-0" style={{ height: SLOTS.length * SLOT_H }}>
+        {/* 30-minute grid — every row is a button that creates a task */}
+        {SLOTS.map((min) => {
+          const hour = min % 60 === 0
+          const past = isToday && min + SLOT <= nowMin
+          return (
+            <button
+              key={min}
+              onClick={() => onAdd(min, currentDate)}
+              aria-label={`Add task at ${fmtTime(min)}`}
+              style={{ height: SLOT_H }}
+              className={`group relative flex w-full items-start border-t text-left transition-colors hover:bg-white/[0.03] ${hour ? 'border-white/[0.08]' : 'border-dashed border-white/[0.04]'} ${past ? 'opacity-55' : ''}`}
+            >
+              <span className={`w-14 shrink-0 pt-1.5 text-[11px] tabular-nums ${hour ? 'text-zinc-500' : 'text-zinc-700'}`}>{fmtTime(min)}</span>
+              <span className="mt-1.5 flex items-center gap-1 rounded-md px-1.5 text-[11px] text-zinc-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                <Plus size={11} /> Add at {fmtTime(min)}
+              </span>
+            </button>
+          )
+        })}
+
+        {/* blocks */}
+        <div className="pointer-events-none absolute bottom-0 left-14 right-0 top-0">
+          <AnimatePresence initial={false}>
+            {laidOut.map(({ block: b, col, cols }) => {
+              const tone = TONES[BLOCK_TYPES[b.type]?.tone ?? 'accent']
+              const h = Math.max(22, (b.dur / SLOT) * SLOT_H - 3)
+              const top = Math.min(yOf(b.start) + 1, SLOTS.length * SLOT_H - h - 1)
+              const compact = h < 56
+              return (
+                <motion.div
+                  key={b.id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: b.done ? 0.55 : 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.25 }}
+                  whileHover={{ scale: 1.01 }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Edit ${b.title}`}
+                  onClick={() => (timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
+                  className={`pointer-events-auto absolute cursor-pointer overflow-hidden rounded-xl border transition-colors md:backdrop-blur-sm ${tone.box}`}
+                  style={{ top, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
+                >
+                  <span className={`absolute inset-y-0 left-0 w-[3px] ${tone.bar}`} />
+                  <div className={`flex h-full gap-2.5 pl-3.5 pr-2.5 ${compact ? 'items-center' : 'items-start pt-2.5'}`}>
+                    <CheckCircle checked={b.done} onChange={() => (timelineMode ? onToggleEvent?.(b.event) : onToggle(b.id))} label={`Mark ${b.title} ${b.done ? 'incomplete' : 'done'}`} size={20} tone={tone.check} />
+                    <div className="min-w-0 flex-1">
+                      <p className={`truncate text-[13px] font-medium leading-tight ${b.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}>{b.title}</p>
+                      <p className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">
+                        {fmtTime(b.start)}–{fmtTime(b.start + b.dur)} · {b.dur} min
+                      </p>
+                    </div>
+                    {b.type === 'workout' && !compact && <Dumbbell size={14} className="mt-0.5 shrink-0 text-gold/80" />}
+                  </div>
+                </motion.div>
+              )
+            })}
+          </AnimatePresence>
+
+          {/* current-time indicator (today only) */}
+          {isToday && nowMin >= DAY_START && nowMin < DAY_END && (
+            <div data-now-indicator className="pointer-events-none absolute -left-14 right-0 z-10 flex items-center" style={{ top: yOf(nowMin) }}>
+              <span className="w-14 -translate-y-1/2 pr-1.5 text-right">
+                <span className="rounded-md bg-blush/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink-950">{fmtTime(nowMin)}</span>
+              </span>
+              <span className="relative -ml-px h-2 w-2 -translate-y-1/2 rounded-full bg-blush">
+                <span className="absolute inset-0 animate-pulseRing rounded-full bg-blush" />
+              </span>
+              <span className="h-px flex-1 -translate-y-1/2 bg-gradient-to-r from-blush/80 to-blush/0" />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <RollBanner delta={1} align="bottom" label={`↓ Roll into ${fmtDateCz(parseKey(nextKey))}`} onRoll={() => rollDay(1)} />
+    </motion.div>
+  )
 
   return (
     <Card
@@ -370,101 +476,8 @@ export default function Schedule({
         </div>
       )}
 
-      <div ref={scrollFrame} className="relative -mx-2 h-[480px] min-h-0 shrink-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1 lg:shrink">
-        <AnimatePresence initial={false} custom={direction}>
-          <motion.div
-            key={currentDate}
-            custom={direction}
-            variants={dayRollVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-            ref={setScroller}
-            className="absolute inset-0 overflow-y-auto overflow-x-hidden px-2"
-          >
-            <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />
-
-            <div className="relative w-full min-w-0" style={{ height: SLOTS.length * SLOT_H }}>
-              {/* 30-minute grid — every row is a button that creates a task */}
-              {SLOTS.map((min) => {
-                const hour = min % 60 === 0
-                const past = isToday && min + SLOT <= nowMin
-                return (
-                  <button
-                    key={min}
-                    onClick={() => onAdd(min, currentDate)}
-                    aria-label={`Add task at ${fmtTime(min)}`}
-                    style={{ height: SLOT_H }}
-                    className={`group relative flex w-full items-start border-t text-left transition-colors hover:bg-white/[0.03] ${hour ? 'border-white/[0.08]' : 'border-dashed border-white/[0.04]'} ${past ? 'opacity-55' : ''}`}
-                  >
-                    <span className={`w-14 shrink-0 pt-1.5 text-[11px] tabular-nums ${hour ? 'text-zinc-500' : 'text-zinc-700'}`}>{fmtTime(min)}</span>
-                    <span className="mt-1.5 flex items-center gap-1 rounded-md px-1.5 text-[11px] text-zinc-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                      <Plus size={11} /> Add at {fmtTime(min)}
-                    </span>
-                  </button>
-                )
-              })}
-
-              {/* blocks */}
-              <div className="pointer-events-none absolute bottom-0 left-14 right-0 top-0">
-                <AnimatePresence initial={false}>
-                  {laidOut.map(({ block: b, col, cols }) => {
-                    const tone = TONES[BLOCK_TYPES[b.type]?.tone ?? 'accent']
-                    const h = Math.max(22, (b.dur / SLOT) * SLOT_H - 3)
-                    const top = Math.min(yOf(b.start) + 1, SLOTS.length * SLOT_H - h - 1)
-                    const compact = h < 56
-                    return (
-                      <motion.div
-                        key={b.id}
-                        layout
-                        initial={{ opacity: 0, scale: 0.96 }}
-                        animate={{ opacity: b.done ? 0.55 : 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.94 }}
-                        transition={{ duration: 0.25 }}
-                        whileHover={{ scale: 1.01 }}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Edit ${b.title}`}
-                        onClick={() => (timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
-                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), timelineMode ? onEditEvent?.(b.event) : onEdit(b))}
-                        className={`pointer-events-auto absolute cursor-pointer overflow-hidden rounded-xl border transition-colors md:backdrop-blur-sm ${tone.box}`}
-                        style={{ top, height: h, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
-                      >
-                        <span className={`absolute inset-y-0 left-0 w-[3px] ${tone.bar}`} />
-                        <div className={`flex h-full gap-2.5 pl-3.5 pr-2.5 ${compact ? 'items-center' : 'items-start pt-2.5'}`}>
-                          <CheckCircle checked={b.done} onChange={() => (timelineMode ? onToggleEvent?.(b.event) : onToggle(b.id))} label={`Mark ${b.title} ${b.done ? 'incomplete' : 'done'}`} size={20} tone={tone.check} />
-                          <div className="min-w-0 flex-1">
-                            <p className={`truncate text-[13px] font-medium leading-tight ${b.done ? 'text-zinc-500 line-through' : 'text-zinc-100'}`}>{b.title}</p>
-                            <p className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">
-                              {fmtTime(b.start)}–{fmtTime(b.start + b.dur)} · {b.dur} min
-                            </p>
-                          </div>
-                          {b.type === 'workout' && !compact && <Dumbbell size={14} className="mt-0.5 shrink-0 text-gold/80" />}
-                        </div>
-                      </motion.div>
-                    )
-                  })}
-                </AnimatePresence>
-
-                {/* current-time indicator (today only) */}
-                {isToday && nowMin >= DAY_START && nowMin < DAY_END && (
-                  <div data-now-indicator className="pointer-events-none absolute -left-14 right-0 z-10 flex items-center" style={{ top: yOf(nowMin) }}>
-                    <span className="w-14 -translate-y-1/2 pr-1.5 text-right">
-                      <span className="rounded-md bg-blush/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink-950">{fmtTime(nowMin)}</span>
-                    </span>
-                    <span className="relative -ml-px h-2 w-2 -translate-y-1/2 rounded-full bg-blush">
-                      <span className="absolute inset-0 animate-pulseRing rounded-full bg-blush" />
-                    </span>
-                    <span className="h-px flex-1 -translate-y-1/2 bg-gradient-to-r from-blush/80 to-blush/0" />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <RollBanner delta={1} align="bottom" label={`↓ Roll into ${fmtDateCz(parseKey(nextKey))}`} onRoll={() => rollDay(1)} />
-          </motion.div>
-        </AnimatePresence>
+      <div ref={scrollFrame} className="relative -mx-2 rounded-2xl lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-hidden">
+        {desktop ? <AnimatePresence initial={false} custom={direction}>{dayPanel}</AnimatePresence> : dayPanel}
       </div>
 
       {!isToday && (

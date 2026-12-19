@@ -131,7 +131,7 @@ export default function BriefingPlayer({ segments, notify }) {
       <AnimatePresence initial={false}>
         {open && (
           <motion.ol initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
-            <div className="max-h-64 space-y-1 overflow-y-auto pt-3">
+            <div className="space-y-1 pt-3 lg:max-h-64 lg:overflow-y-auto">
               {script.segments.map((s, i) => {
                 const Icon = SEGMENT_ICONS[s.id] ?? Sunrise
                 const active = i === activeIdx

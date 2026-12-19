@@ -35,7 +35,7 @@ export default function ServerPulse({ notices, onDismiss, onClear, delay }) {
         </span>
       </div>
 
-      <ul className="mt-3 max-h-72 space-y-1.5 overflow-y-auto">
+      <ul className="mt-3 space-y-1.5 lg:max-h-72 lg:overflow-y-auto">
         <AnimatePresence initial={false}>
           {notices.map((n) => (
             <motion.li key={n.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className="flex items-start gap-2.5 rounded-xl border border-white/[0.05] bg-white/[0.02] px-3 py-2.5">
