@@ -153,7 +153,7 @@ export default function CalendarPanel({ now, events, calendars, syncError, onAdd
           </p>
         </div>
 
-        <div className="max-h-72 min-h-0 w-full min-w-0 max-w-full space-y-2 overflow-y-auto overflow-x-hidden pr-1 lg:max-h-none lg:flex-1">
+        <div className="min-h-0 w-full min-w-0 max-w-full space-y-2 overflow-x-hidden pr-1 lg:max-h-none lg:flex-1 lg:overflow-y-auto">
           {dayEvents.length === 0 && (
             <div className="rounded-2xl border border-dashed border-white/10 px-4 py-5 text-center">
               <p className="text-sm text-zinc-500">No calendar events</p>

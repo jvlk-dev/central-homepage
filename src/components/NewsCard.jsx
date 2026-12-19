@@ -88,7 +88,7 @@ export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onCle
         </div>
       )}
 
-      <ul className="max-h-[34rem] space-y-2 overflow-y-auto">
+      <ul className="space-y-2 lg:max-h-[34rem] lg:overflow-y-auto">
         <AnimatePresence initial={false}>
           {items.map((n) => {
             const open = openId === n.id
