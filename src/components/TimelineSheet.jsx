@@ -47,7 +47,7 @@ export default function TimelineSheet({
       onClose={onClose}
       title={isToday ? 'Today’s timeline' : 'Timeline'}
       panelClassName="h-[90dvh] md:h-auto"
-      bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4"
+      bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain px-4 pb-4"
     >
       <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums ${dayBadge ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-white/[0.08] bg-white/[0.04] text-zinc-400'}`}>

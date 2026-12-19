@@ -183,6 +183,11 @@ const TimelineView = forwardRef(function TimelineView(
   const windowEnd = Math.min(windowStart + PREVIEW_HOURS * 60, DAY_END)
   const previewSlots = useMemo(() => SLOTS.filter((min) => min >= windowStart && min < windowEnd), [windowStart, windowEnd])
   const windowHeight = previewSlots.length * SLOT_H
+  const previewMinutes = windowEnd - windowStart
+  const previewHours = previewMinutes / 60
+  const previewHeading = previewMinutes >= 60
+    ? `Next ${Number.isInteger(previewHours) ? previewHours : previewHours.toFixed(1)} ${previewHours === 1 ? 'hour' : 'hours'}`
+    : `Next ${previewMinutes} min`
 
   const previewLayout = useMemo(() => {
     if (isFull) return []
@@ -440,7 +445,7 @@ const TimelineView = forwardRef(function TimelineView(
       exit="exit"
       transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
       ref={setScroller}
-      className="absolute inset-0 overflow-y-auto overflow-x-hidden px-2"
+      className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2"
     >
       <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />
 
@@ -516,7 +521,7 @@ const TimelineView = forwardRef(function TimelineView(
         </>
       ) : (
         <>
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500">Next {PREVIEW_HOURS} hours</p>
+          <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500">{previewHeading}</p>
 
           {previewSlots.length > 0 ? (
             <div className="relative -mx-2 overflow-hidden rounded-2xl px-2">
