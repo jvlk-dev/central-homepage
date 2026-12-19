@@ -59,11 +59,13 @@ function RollBanner({ delta, label, onRoll, align }) {
   const gesture = useRef({ y: null, dragging: false })
   const suppressClick = useRef(false)
 
+  const resetGesture = () => { gesture.current = { y: null, dragging: false } }
+
   const handlePointerUp = (e) => {
     if (gesture.current.y == null) return
     const dy = e.clientY - gesture.current.y
     const moved = gesture.current.dragging || Math.abs(dy) > 8
-    gesture.current = { y: null, dragging: false }
+    resetGesture()
     if (!moved) return
     suppressClick.current = true
     setTimeout(() => { suppressClick.current = false }, 60)
@@ -80,6 +82,9 @@ function RollBanner({ delta, label, onRoll, align }) {
       }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
+        // Mouse pointer events do not capture implicitly like touch does; without capture,
+        // moving past the threshold leaves the button and the release is never observed.
+        e.currentTarget.setPointerCapture?.(e.pointerId)
         gesture.current = { y: e.clientY, dragging: false }
       }}
       onPointerMove={(e) => {
@@ -87,7 +92,8 @@ function RollBanner({ delta, label, onRoll, align }) {
         if (Math.abs(e.clientY - gesture.current.y) > 8) gesture.current.dragging = true
       }}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => { gesture.current = { y: null, dragging: false } }}
+      onPointerCancel={resetGesture}
+      onLostPointerCapture={resetGesture}
       className={`flex w-full touch-pan-x select-none items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/10 bg-zinc-900/50 py-2 text-[11px] text-zinc-400 transition-colors hover:border-amber-400/30 hover:bg-amber-500/[0.07] hover:text-amber-200 ${align === 'top' ? 'mb-1.5' : 'mt-1.5'}`}
     >
       {label}
@@ -109,6 +115,8 @@ export default function Schedule({
   delay,
 }) {
   const scroller = useRef(null)
+  const scrollFrame = useRef(null)
+  const cardRef = useRef(null)
   const scrollIntent = useRef('now')
   const rollLock = useRef(false)
   const todayKey = today || dateKey(now)
@@ -165,7 +173,11 @@ export default function Schedule({
 
   // An exiting day may detach its node after the new day attaches, so ignore null callbacks.
   const setScroller = useCallback((node) => {
-    if (node) scroller.current = node
+    if (!node) return
+    scroller.current = node
+    const intent = scrollIntent.current
+    if (intent === 'top') node.scrollTop = 0
+    else if (intent === 'bottom') node.scrollTop = node.scrollHeight
   }, [])
 
   const applyScrollIntent = useCallback(() => {
@@ -201,20 +213,76 @@ export default function Schedule({
 
   useEffect(() => {
     const el = scroller.current
-    if (!el) return undefined
+    const frame = scrollFrame.current
+    const card = cardRef.current
+    if (!el || !frame || !card) return undefined
+
+    // Native wheel scrolling latches to the scroller hit at gesture start; during a day roll
+    // that node is translated away and replaced, which stalls scrolling until the latch clears.
+    // Drive the active scroller ourselves so wheel scrolling is independent of hit testing.
     const onWheel = (e) => {
-      if (e.ctrlKey || rollLock.current) return
+      if (e.defaultPrevented || e.ctrlKey) return
+      const active = scroller.current
+      if (!active) return
+      const rect = scrollFrame.current?.getBoundingClientRect()
+      if (!rect) return
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? active.clientHeight : 1
+      const delta = e.deltaY * unit
+      if (!delta) return
+      e.preventDefault()
+      const atTop = active.scrollTop <= 1
+      const atBottom = active.scrollTop + active.clientHeight >= active.scrollHeight - 1
+      if ((atTop && delta < 0) || (atBottom && delta > 0)) {
+        if (!rollLock.current) rollDay(delta > 0 ? 1 : -1)
+        return
+      }
+      active.scrollTop += delta
+    }
+
+    let touch = null
+    const onTouchStart = (e) => {
+      if (e.touches.length !== 1) {
+        touch = null
+        return
+      }
+      touch = { y: e.touches[0].clientY, scrollTop: el.scrollTop, consumed: false }
+    }
+    const onTouchMove = (e) => {
+      if (!touch || touch.consumed || e.touches.length !== 1 || rollLock.current) return
+      const scrollDelta = touch.y - e.touches[0].clientY
+      if (!scrollDelta) return
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+      const desired = touch.scrollTop + scrollDelta
+      const overDown = desired - maxScroll
+      const overUp = -desired
       const atTop = el.scrollTop <= 1
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
-      const scrollingUp = e.deltaY < 0
-      const scrollingDown = e.deltaY > 0
-      if ((atTop && scrollingUp) || (atBottom && scrollingDown)) {
+      if ((atBottom && scrollDelta > 0) || (atTop && scrollDelta < 0)) e.preventDefault()
+      if (overDown >= ROLL_THRESHOLD) {
+        touch.consumed = true
         e.preventDefault()
-        rollDay(scrollingDown ? 1 : -1)
+        rollDay(1)
+      } else if (overUp >= ROLL_THRESHOLD) {
+        touch.consumed = true
+        e.preventDefault()
+        rollDay(-1)
       }
     }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
+    const clearTouch = () => { touch = null }
+
+    card.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', clearTouch)
+    el.addEventListener('touchcancel', clearTouch)
+    return () => {
+      card.removeEventListener('wheel', onWheel, { capture: true })
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', clearTouch)
+      el.removeEventListener('touchcancel', clearTouch)
+    }
   }, [currentDate])
 
   const jumpToToday = () => {
@@ -234,6 +302,7 @@ export default function Schedule({
 
   return (
     <Card
+      ref={cardRef}
       delay={delay}
       className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden overscroll-contain p-5 md:p-6 ${ROW_HEIGHT} ${
         !isToday ? 'border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' : ''
@@ -301,7 +370,7 @@ export default function Schedule({
         </div>
       )}
 
-      <div className="relative -mx-2 h-[480px] min-h-0 shrink-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1 lg:shrink">
+      <div ref={scrollFrame} className="relative -mx-2 h-[480px] min-h-0 shrink-0 overflow-hidden rounded-2xl lg:h-auto lg:flex-1 lg:shrink">
         <AnimatePresence initial={false} custom={direction}>
           <motion.div
             key={currentDate}
