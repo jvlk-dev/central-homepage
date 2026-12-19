@@ -72,7 +72,7 @@ export default function CalendarPanel({ now, events, calendars, syncError, onAdd
   const navBtn = 'grid h-8 w-8 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100'
 
   return (
-    <Card delay={delay} className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden overscroll-contain p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
+    <Card delay={delay} className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="grid h-8 w-8 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.04] text-zinc-300">

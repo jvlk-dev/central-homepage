@@ -304,7 +304,7 @@ export default function Schedule({
     <Card
       ref={cardRef}
       delay={delay}
-      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden overscroll-contain p-5 md:p-6 ${ROW_HEIGHT} ${
+      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT} ${
         !isToday ? 'border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' : ''
       }`}
       hover={false}
