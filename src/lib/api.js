@@ -89,10 +89,28 @@ export const timelineApi = {
 
 /* ---------- briefing items (news cards + server notices pushed by n8n or imported from RSS) ---------- */
 export const briefingApi = {
-  list: () => request('/api/briefing'),
+  /** Live active cards when called without options; a day range (ISO instants) for historical views, optionally with dismissed cards. */
+  list: ({ from, to, includeDismissed } = {}) => {
+    const params = new URLSearchParams()
+    if (from) params.set('from', from)
+    if (to) params.set('to', to)
+    if (includeDismissed) params.set('includeDismissed', 'true')
+    const query = params.toString()
+    return request(`/api/briefing${query ? `?${query}` : ''}`)
+  },
   setTts: (id, include) => request(`/api/briefing/${encodeURIComponent(id)}`, { method: 'PATCH', body: { include_in_tts: include } }),
   dismiss: (id) => request(`/api/briefing/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clear: (kind) => request(`/api/briefing?kind=${kind}`, { method: 'DELETE' }),
+}
+
+/* ---------- recorded daily weather (live readings for today, archive lookups for past days) ---------- */
+export const weatherApi = {
+  recordDay: (summary) => request('/api/weather/day', { method: 'POST', body: summary }),
+  getDay: ({ date, lat, lon, tz }) => {
+    const params = new URLSearchParams({ date, lat: String(lat), lon: String(lon) })
+    if (tz) params.set('tz', tz)
+    return request(`/api/weather/day?${params.toString()}`)
+  },
 }
 
 /* ---------- schedule blocks: { id, title, start (min), dur (min), type, done } <-> schedule_blocks rows ---------- */

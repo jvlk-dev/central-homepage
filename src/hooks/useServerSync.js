@@ -151,6 +151,7 @@ export function useSyncedList(storageKey, hydrate, adapter, scope = '') {
   const baseRef = useRef(null) // what the server is known to hold for scopeRef; null until first contact
   const scopeRef = useRef(null) // the scope the cached list belongs to
   if (scopeRef.current === null) scopeRef.current = readMeta(storageKey).scope ?? scope
+  const [shownScope, setShownScope] = useState(() => scopeRef.current)
   useEffect(() => {
     listRef.current = list
   })
@@ -189,30 +190,59 @@ export function useSyncedList(storageKey, hydrate, adapter, scope = '') {
       const scopeChanged = scopeRef.current !== scope
 
       if (scopeChanged) {
-        // The day rolled over: flush edits that belong to the old scope first, then switch.
+        // Flush edits that belong to the old scope first; a new day must never receive them.
         if (meta.dirty) {
-          baseRef.current = await adapter.load(scopeRef.current)
-          await push(engine)
+          try {
+            baseRef.current = await adapter.load(scopeRef.current)
+            await push(engine)
+          } catch {
+            /* server unreachable: the old day's edits stay local */
+          }
         }
         scopeRef.current = scope
-        writeMeta(storageKey, { scope })
+        writeMeta(storageKey, { scope, dirty: false })
         meta = readMeta(storageKey)
+        baseRef.current = null
+        if (listRef.current.length) {
+          listRef.current = []
+          setList([])
+        }
       }
 
+      const target = scopeRef.current
       const since = engine.version
-      const remote = await adapter.load(scopeRef.current)
+      let remote
+      try {
+        remote = await adapter.load(target)
+      } catch {
+        // Never show the previous day's rows when this day cannot be loaded.
+        if (scopeRef.current === target) {
+          baseRef.current = []
+          writeMeta(storageKey, { synced: true, scope: target })
+          if (listRef.current.length) {
+            listRef.current = []
+            setList([])
+          }
+          setShownScope(target)
+        }
+        return
+      }
+      if (scopeRef.current !== target) return // a newer day started loading while this response was in flight
+
       const local = listRef.current
       baseRef.current = remote
-      writeMeta(storageKey, { synced: true, scope: scopeRef.current })
+      writeMeta(storageKey, { synced: true, scope: target })
 
-      const hasEdits = !scopeChanged && (meta.dirty || engine.version !== since)
+      const hasEdits = meta.dirty || engine.version !== since
       const seedServer = !meta.synced && remote.length === 0 && local.length > 0
       if (hasEdits || seedServer) {
         writeMeta(storageKey, { dirty: true })
         await push(engine)
       } else if (!sameList(remote, local, adapter.fingerprint)) {
+        listRef.current = remote
         setList(remote)
       }
+      setShownScope(target)
     },
     [storageKey, scope, adapter, push, setList],
   )
@@ -229,10 +259,12 @@ export function useSyncedList(storageKey, hydrate, adapter, scope = '') {
   const update = useCallback(
     (next) => {
       engine.markDirty()
+      setShownScope(scope)
       setList(next)
     },
-    [engine, setList],
+    [engine, scope, setList],
   )
 
-  return [list, update]
+  // Hide rows that belong to another scope immediately, until the viewed day has loaded.
+  return [shownScope === scope ? list : [], update]
 }

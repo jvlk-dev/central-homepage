@@ -29,6 +29,19 @@ export const parseKey = (key) => {
 
 export const addDays = (date, n) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n)
 
+/** How a viewed day relates to today: { direction: -1 past | 0 today | 1 future, days: signed day count, pastOrFuture }. */
+export function dayRelation(viewedKey, todayKey) {
+  const days = Math.round((parseKey(viewedKey) - parseKey(todayKey)) / 86_400_000)
+  const direction = Math.sign(days)
+  return { direction, days, pastOrFuture: direction < 0 ? 'past' : direction > 0 ? 'future' : null }
+}
+
+/** A Date on the viewed day carrying the real clock time (so time-of-day layout stays coherent). */
+export const dateAtClock = (viewedKey, now = new Date()) => {
+  const day = parseKey(viewedKey)
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds())
+}
+
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Czech date line: "Pondělí, 14. prosince". */

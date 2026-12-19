@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Cloud, CloudOff, Repeat } from 'lucide-react'
 import Card from './Card'
@@ -36,11 +36,20 @@ function EventCard({ event, calendar, dateLabel, onClick }) {
 }
 
 /** Month calendar with calendar tabs and a day agenda. Fills the same fixed height as the timeline. */
-export default function CalendarPanel({ now, events, calendars, syncError, onAdd, onEdit, delay }) {
-  const todayKey = dateKey(now)
-  const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1))
-  const [selected, setSelected] = useState(todayKey)
+export default function CalendarPanel({ now, today, viewedDate, events, calendars, syncError, onAdd, onEdit, onChangeDate, onToday, delay }) {
+  const todayKey = today ?? dateKey(now)
+  const selected = viewedDate ?? todayKey
+  const [month, setMonth] = useState(() => {
+    const d = parseKey(selected)
+    return new Date(d.getFullYear(), d.getMonth(), 1)
+  })
   const [tabId, setTabId] = useState('all')
+
+  // The visible month follows the global viewed day (side navigation and the Day Picker move both).
+  useEffect(() => {
+    const d = parseKey(selected)
+    setMonth((m) => (m.getFullYear() === d.getFullYear() && m.getMonth() === d.getMonth() ? m : new Date(d.getFullYear(), d.getMonth(), 1)))
+  }, [selected])
 
   const tab = tabId === 'all' || calendars.some((c) => c.id === tabId) ? tabId : 'all' // a deleted calendar falls back to All
   const calOf = (e) => calendars.find((c) => c.id === e.calendarId)
@@ -57,15 +66,13 @@ export default function CalendarPanel({ now, events, calendars, syncError, onAdd
 
   const goMonth = (delta) => {
     const next = new Date(month.getFullYear(), month.getMonth() + delta, 1)
-    setMonth(next)
-    setSelected(next.getFullYear() === now.getFullYear() && next.getMonth() === now.getMonth() ? todayKey : dateKey(next))
+    const todayDate = parseKey(todayKey)
+    const isTodayMonth = next.getFullYear() === todayDate.getFullYear() && next.getMonth() === todayDate.getMonth()
+    onChangeDate?.(isTodayMonth ? todayKey : dateKey(next))
   }
-  const goToday = () => {
-    setMonth(new Date(now.getFullYear(), now.getMonth(), 1))
-    setSelected(todayKey)
-  }
+  const goToday = () => onToday?.()
   const pick = (cell) => {
-    setSelected(cell.key)
+    onChangeDate?.(cell.key)
     if (!cell.inMonth) setMonth(new Date(cell.date.getFullYear(), cell.date.getMonth(), 1))
   }
 

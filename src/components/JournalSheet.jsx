@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { Angry, Annoyed, CircleCheck, Laugh, ListTodo, Meh, Minus, Moon, RotateCw, Smile, Star, X } from 'lucide-react'
 import Sheet from './Sheet'
 import { rescheduleTimes, taskTimeLabel } from '../lib/timeline'
-import { toLocalInput } from '../lib/time'
+import { fmtDateCz, parseKey, toLocalInput } from '../lib/time'
 
 const MOODS = [
   { value: 1, label: 'Drained', Icon: Angry },
@@ -24,10 +24,14 @@ export default function JournalSheet({
   onDeleteTask,
   onLeaveTask,
   onSaveToRoadmap,
+  date,
+  isToday = true,
 }) {
-  // The form mounts fresh each time the sheet opens, so it re-seeds from today's entry.
+  // The form mounts fresh each time the sheet opens, so it re-seeds from the viewed day's entry.
+  const baseDate = date ? parseKey(date) : new Date()
+  const subtitle = isToday ? 'Close the loop on today.' : `Close the loop on ${fmtDateCz(baseDate)}.`
   return (
-    <Sheet open={open} onClose={onClose} title="Evening Goodbye" subtitle="Close the loop on today.">
+    <Sheet open={open} onClose={onClose} title="Evening Goodbye" subtitle={subtitle}>
       <JournalForm
         entry={entry}
         history={history}
@@ -37,6 +41,8 @@ export default function JournalSheet({
         onDeleteTask={onDeleteTask}
         onLeaveTask={onLeaveTask}
         onSaveToRoadmap={onSaveToRoadmap}
+        isToday={isToday}
+        baseDate={baseDate}
       />
     </Sheet>
   )
@@ -45,7 +51,7 @@ export default function JournalSheet({
 const pill =
   'inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-zinc-50 disabled:cursor-not-allowed disabled:opacity-40'
 
-function UnfinishedTasks({ tasks, onRescheduleTask, onDeleteTask, onLeaveTask, onSaveToRoadmap }) {
+function UnfinishedTasks({ tasks, onRescheduleTask, onDeleteTask, onLeaveTask, onSaveToRoadmap, baseDate }) {
   const [openPicker, setOpenPicker] = useState(null)
   const [customTime, setCustomTime] = useState('')
   const [busy, setBusy] = useState('')
@@ -55,7 +61,7 @@ function UnfinishedTasks({ tasks, onRescheduleTask, onDeleteTask, onLeaveTask, o
       setOpenPicker(null)
       return
     }
-    const suggested = rescheduleTimes(task, 'tomorrow-0900')
+    const suggested = rescheduleTimes(task, 'tomorrow-0900', undefined, baseDate)
     setCustomTime(suggested && !suggested.allDay ? toLocalInput(new Date(suggested.start)) : '')
     setOpenPicker(task.uid)
   }
@@ -74,7 +80,7 @@ function UnfinishedTasks({ tasks, onRescheduleTask, onDeleteTask, onLeaveTask, o
   }
 
   const reschedule = (task, mode) => {
-    const payload = rescheduleTimes(task, mode, mode === 'custom' ? customTime : undefined)
+    const payload = rescheduleTimes(task, mode, mode === 'custom' ? customTime : undefined, baseDate)
     if (!payload) return
     run(task, () => onRescheduleTask?.(task, payload))
   }
@@ -148,7 +154,7 @@ function UnfinishedTasks({ tasks, onRescheduleTask, onDeleteTask, onLeaveTask, o
   )
 }
 
-function JournalForm({ entry, history, onSave, unfinishedTasks, onRescheduleTask, onDeleteTask, onLeaveTask, onSaveToRoadmap }) {
+function JournalForm({ entry, history, onSave, unfinishedTasks, onRescheduleTask, onDeleteTask, onLeaveTask, onSaveToRoadmap, isToday, baseDate }) {
   const [mood, setMood] = useState(entry?.mood ?? 0)
   const [note, setNote] = useState(entry?.note ?? '')
   const [tomorrow, setTomorrow] = useState(entry?.tomorrow ?? '')
@@ -177,7 +183,7 @@ function JournalForm({ entry, history, onSave, unfinishedTasks, onRescheduleTask
       </div>
 
       <label className="block">
-        <span className="eyebrow mb-2 block">What was today about?</span>
+        <span className="eyebrow mb-2 block">{isToday ? 'What was today about?' : 'What was that day about?'}</span>
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={5} placeholder="Wins, frustrations, something you're grateful for…" className="field resize-none" />
       </label>
 
@@ -187,16 +193,17 @@ function JournalForm({ entry, history, onSave, unfinishedTasks, onRescheduleTask
         onDeleteTask={onDeleteTask}
         onLeaveTask={onLeaveTask}
         onSaveToRoadmap={onSaveToRoadmap}
+        baseDate={baseDate}
       />
 
       <label className="block">
-        <span className="eyebrow mb-2 block">One focus for tomorrow</span>
+        <span className="eyebrow mb-2 block">{isToday ? 'One focus for tomorrow' : 'One focus for the next day'}</span>
         <input value={tomorrow} onChange={(e) => setTomorrow(e.target.value)} placeholder="e.g. Finish the server migration" className="field" />
       </label>
 
       <button type="submit" disabled={!mood} className="btn btn-primary w-full py-3 disabled:cursor-not-allowed disabled:opacity-40">
         <Moon size={15} />
-        {entry ? 'Update reflection' : 'Save & say goodnight'}
+        {entry ? 'Update reflection' : isToday ? 'Save & say goodnight' : 'Save reflection'}
       </button>
 
       {history.length > 0 && (

@@ -4,6 +4,8 @@ import BlockEditor from './components/BlockEditor'
 import CalendarPanel from './components/CalendarPanel'
 import CountdownEditor, { blankCountdown } from './components/CountdownEditor'
 import Countdowns from './components/Countdowns'
+import DayBanner from './components/DayBanner'
+import DayNavigator from './components/DayNavigator'
 import EventEditor from './components/EventEditor'
 import GreetingCard from './components/GreetingCard'
 import JournalSheet from './components/JournalSheet'
@@ -21,12 +23,13 @@ import { useLocalStorage } from './hooks/useLocalStorage'
 import { useNow } from './hooks/useNow'
 import { useRemoteCalendar } from './hooks/useRemoteCalendar'
 import { useWeather } from './hooks/useWeather'
+import { useWeatherHistory } from './hooks/useWeatherHistory'
 import { remove, upsert } from './lib/collections'
 import { ApiError, calendarApi, timelineApi } from './lib/api'
 import { isRemoteCalendar, toCreatePayload } from './lib/remoteEvents'
 import { hydrateSettings } from './lib/settings'
 import { isUnfinishedTask, normalizeCalendarId } from './lib/timeline'
-import { DAY_END, DAY_START, EVENT_SLOT, dateKey, defaultEventTimes, periodOf, toHttpUrl, uid } from './lib/time'
+import { DAY_END, DAY_START, EVENT_SLOT, addDays, dateKey, dayRelation, defaultEventTimes, parseKey, periodOf, toHttpUrl, uid } from './lib/time'
 
 const objectOrEmpty = (stored) => (stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {})
 const errorText = (e) => (e instanceof ApiError ? e.message : 'Could not reach the server.')
@@ -34,7 +37,13 @@ const errorText = (e) => (e instanceof ApiError ? e.message : 'Could not reach t
 export default function App() {
   const now = useNow(1000)
   const today = dateKey(now)
-  const data = useCentralData(today)
+  // null means "follow today" (rolls over at midnight); an explicit YYYY-MM-DD pins the viewed day.
+  const [viewedDate, setViewedDate] = useState(null)
+  const activeDate = viewedDate ?? today
+  const relation = dayRelation(activeDate, today)
+  const isToday = relation.direction === 0
+
+  const data = useCentralData(activeDate)
   const [settings, setSettings] = data.settings
   const [blocks, setBlocks] = data.blocks
   const [journal, setJournal] = data.journal
@@ -46,7 +55,7 @@ export default function App() {
   const [triageDismissed, setTriageDismissed] = useLocalStorage('central.triage.dismissed', null, objectOrEmpty)
 
   // Everything the UI shows is own + synced from Nextcloud (read-only, fetched by the server).
-  const remote = useRemoteCalendar(today)
+  const remote = useRemoteCalendar(activeDate)
   const events = useMemo(() => [...ownEvents, ...remote.events], [ownEvents, remote.events])
   const calendars = useMemo(() => [...ownCalendars, ...remote.calendars], [ownCalendars, remote.calendars])
 
@@ -58,8 +67,16 @@ export default function App() {
         : [],
     [remote.events, selectedTimelineCalendar],
   )
-  const briefing = useBriefing()
-  const weather = useWeather(settings.location)
+  const briefing = useBriefing(activeDate, isToday)
+  const liveWeather = useWeather(settings.location)
+  const weatherHistory = useWeatherHistory(activeDate, settings.location, !isToday && relation.direction < 0)
+  const dayWeather = useMemo(() => {
+    if (isToday) return liveWeather
+    if (relation.direction > 0) return { weather: null, status: 'future' }
+    if (weatherHistory.status === 'ready' && weatherHistory.record) return { weather: weatherHistory.record, status: 'ready' }
+    if (weatherHistory.status === 'loading') return { weather: null, status: 'loading' }
+    return { weather: null, status: 'missing' }
+  }, [isToday, relation.direction, liveWeather, weatherHistory])
   const newsItems = useMemo(() => briefing.items.filter((i) => i.kind === 'news'), [briefing.items])
   const serverNotices = useMemo(() => briefing.items.filter((i) => i.kind === 'server'), [briefing.items])
 
@@ -73,6 +90,37 @@ export default function App() {
   const [installEvent, setInstallEvent] = useState(null)
 
   const period = settings.timeOverride === 'auto' ? periodOf(now) : settings.timeOverride
+
+  /* ---------- day navigation ---------- */
+  const goToDate = useCallback(
+    (key) => {
+      setViewedDate(!key || key === today ? null : key)
+    },
+    [today],
+  )
+  const navigateDay = useCallback(
+    (delta) => {
+      const next = dateKey(addDays(parseKey(activeDate), delta))
+      setViewedDate(next === today ? null : next)
+    },
+    [activeDate, today],
+  )
+  const goToToday = useCallback(() => setViewedDate(null), [])
+
+  // Close day-bound editors when the viewed day changes externally so a draft cannot be saved into another day.
+  useEffect(() => {
+    setBlockEditor((e) => (e.open ? { ...e, open: false } : e))
+    setEventEditor((e) => (e.open ? { ...e, open: false } : e))
+    setCountdownEditor((e) => (e.open ? { ...e, open: false } : e))
+    setJournalOpen(false)
+  }, [activeDate])
+
+  // Existing undated to-dos belong to the day they were created on (migrated once to today).
+  useEffect(() => {
+    if (todos.some((t) => !t.date)) {
+      setTodos((list) => list.map((t) => (t.date ? t : { ...t, date: today })))
+    }
+  }, [todos, today, setTodos])
 
   /* ---------- helpers ---------- */
   const notify = useCallback(({ title, body }) => {
@@ -161,7 +209,7 @@ export default function App() {
       return
     }
     const { start, end } = defaultEventTimes(now)
-    setEventEditor({ open: true, event: { id: '', title: '', calendarId: writableCalendars[0].id, date: date || today, allDay: false, start, end, note: '', yearly: false } })
+    setEventEditor({ open: true, event: { id: '', title: '', calendarId: writableCalendars[0].id, date: date || activeDate, allDay: false, start, end, note: '', yearly: false } })
   }
   const closeEventEditor = useCallback(() => setEventEditor((e) => ({ ...e, open: false })), [])
 
@@ -201,7 +249,7 @@ export default function App() {
     const rawStart = Number.isFinite(startMin) ? startMin : fallback.start
     const start = Math.min(Math.max(DAY_START, rawStart), DAY_END - EVENT_SLOT)
     const end = Math.min(DAY_END, start + EVENT_SLOT)
-    const targetDate = typeof date === 'string' && date ? date : today
+    const targetDate = typeof date === 'string' && date ? date : activeDate
     setEventEditor({ open: true, event: { id: '', title: '', calendarId: target.id, date: targetDate, allDay: false, start, end, note: '', yearly: false } })
   }
 
@@ -218,7 +266,7 @@ export default function App() {
   const dismissTaskForTonight = (uid, reason) => {
     setTriageDismissed((prev) => ({
       ...(prev && typeof prev === 'object' ? prev : {}),
-      [today]: { ...(prev?.[today] ?? {}), [uid]: reason },
+      [activeDate]: { ...(prev?.[activeDate] ?? {}), [uid]: reason },
     }))
   }
 
@@ -245,19 +293,19 @@ export default function App() {
     }
   }
 
-  const dismissedTonight = triageDismissed?.[today]
+  const dismissedTonight = triageDismissed?.[activeDate]
   const unfinishedTasks = useMemo(() => {
     if (!selectedTimelineCalendar) return []
     const seen = new Set()
     return remote.events
-      .filter((e) => e.date === today && isUnfinishedTask(e, selectedTimelineCalendar, now) && !dismissedTonight?.[e.uid])
+      .filter((e) => e.date === activeDate && isUnfinishedTask(e, selectedTimelineCalendar, now) && !dismissedTonight?.[e.uid])
       .filter((e) => {
         if (!e.uid || seen.has(e.uid)) return false
         seen.add(e.uid)
         return true
       })
       .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
-  }, [remote.events, today, selectedTimelineCalendar, now, dismissedTonight])
+  }, [remote.events, activeDate, selectedTimelineCalendar, now, dismissedTonight])
 
   const deleteCalendar = (id) => {
     setCalendars((list) => remove(list, id))
@@ -278,16 +326,17 @@ export default function App() {
   }
 
   /* ---------- to-dos ---------- */
+  const todosForDay = useMemo(() => todos.filter((t) => (t.date ?? today) === activeDate), [todos, today, activeDate])
   const toggleTodo = (id) => setTodos((list) => list.map((t) => (t.id === id ? { ...t, done: !t.done } : t)))
-  const addTodo = ({ title, tag }) => setTodos((list) => [{ id: uid(), title, tag, done: false }, ...list])
-  const clearDoneTodos = () => setTodos((list) => list.filter((t) => !t.done))
+  const addTodo = ({ title, tag }) => setTodos((list) => [{ id: uid(), title, tag, done: false, date: activeDate }, ...list])
+  const clearDoneTodos = () => setTodos((list) => list.filter((t) => !(t.done && (t.date ?? today) === activeDate)))
 
   /* ---------- journal ---------- */
-  const todayEntry = journal[today]
-  const history = useMemo(() => Object.entries(journal).filter(([day]) => day !== today).sort(([a], [b]) => b.localeCompare(a)).slice(0, 3), [journal, today])
+  const activeEntry = journal[activeDate]
+  const history = useMemo(() => Object.entries(journal).filter(([day]) => day !== activeDate).sort(([a], [b]) => b.localeCompare(a)).slice(0, 3), [journal, activeDate])
   const closeJournal = useCallback(() => setJournalOpen(false), [])
   const saveEntry = (entry) => {
-    setJournal((j) => ({ ...j, [today]: { ...entry, savedAt: new Date().toISOString() } }))
+    setJournal((j) => ({ ...j, [activeDate]: { ...entry, savedAt: new Date().toISOString() } }))
     setJournalOpen(false)
     notify({ title: 'Goodnight', body: 'Your reflection was saved.' })
   }
@@ -305,6 +354,7 @@ export default function App() {
     setEvents([])
     setCountdowns([])
     setTodos([])
+    setViewedDate(null)
     closeSettings()
     notify({ title: 'Everything reset' })
   }
@@ -317,23 +367,37 @@ export default function App() {
       <Background {...settings.background} />
 
       <main className="mx-auto max-w-[1500px] px-4 pb-24 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-8">
-        <TopBar now={now} canInstall={!!installEvent} onInstall={install} onOpenSettings={() => openSettings()} />
+        <TopBar
+          now={now}
+          canInstall={!!installEvent}
+          onInstall={install}
+          onOpenSettings={() => openSettings()}
+          viewedDate={activeDate}
+          today={today}
+          isToday={isToday}
+          onPickDay={goToDate}
+          onToday={goToToday}
+        />
+
+        <DayBanner viewedDate={activeDate} today={today} onToday={goToToday} />
 
         <div className="space-y-4 md:space-y-5">
           <QuickLaunchBar apps={apps} onOpen={openApp} onManage={() => openSettings('settings-apps')} />
 
           <GreetingCard
             now={now}
+            viewedDate={activeDate}
+            today={today}
             period={period}
             blocks={blocks}
             events={events}
             calendars={calendars}
-            todos={todos}
+            todos={todosForDay}
             briefingItems={briefing.items}
             location={settings.location}
-            weather={weather}
+            weather={dayWeather}
             briefingPrefs={settings.briefing}
-            journalEntry={todayEntry}
+            journalEntry={activeEntry}
             onOpenJournal={() => setJournalOpen(true)}
             onToggleTodo={toggleTodo}
             onAddTodo={addTodo}
@@ -346,6 +410,7 @@ export default function App() {
               <Schedule
                 now={now}
                 today={today}
+                date={activeDate}
                 blocks={blocks}
                 events={timelineEvents}
                 timelineCalendar={selectedTimelineCalendar}
@@ -354,35 +419,56 @@ export default function App() {
                 onEdit={(block) => setBlockEditor({ open: true, block })}
                 onToggleEvent={toggleTimelineEvent}
                 onEditEvent={(event) => setEventEditor({ open: true, event })}
+                onNavigate={goToDate}
                 onOpenTimeline={() => setTimelineOpen(true)}
                 delay={0.12}
               />
             </div>
             {widgets.calendar && (
               <div className="min-w-0 overflow-hidden lg:col-span-7">
-                <CalendarPanel now={now} events={events} calendars={calendars} syncError={remote.error} onAdd={openNewEvent} onEdit={(event) => setEventEditor({ open: true, event })} delay={0.16} />
+                <CalendarPanel
+                  now={now}
+                  today={today}
+                  viewedDate={activeDate}
+                  events={events}
+                  calendars={calendars}
+                  syncError={remote.error}
+                  onAdd={openNewEvent}
+                  onEdit={(event) => setEventEditor({ open: true, event })}
+                  onChangeDate={goToDate}
+                  onToday={goToToday}
+                  delay={0.16}
+                />
               </div>
             )}
           </div>
 
-          {widgets.countdowns && <Countdowns now={now} countdowns={countdowns} events={events} onAdd={() => setCountdownEditor({ open: true, countdown: blankCountdown(now) })} onEdit={(countdown) => setCountdownEditor({ open: true, countdown })} delay={0.2} />}
+          {widgets.countdowns && isToday && <Countdowns now={now} countdowns={countdowns} events={events} onAdd={() => setCountdownEditor({ open: true, countdown: blankCountdown(now) })} onEdit={(countdown) => setCountdownEditor({ open: true, countdown })} delay={0.2} />}
 
           {feedRow && (
             <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
               {widgets.news && (
                 <div className={widgets.serverPulse ? 'lg:col-span-8' : 'lg:col-span-12'}>
-                  <NewsCard items={newsItems} onAskAI={askAI} onToggleTts={briefing.setIncluded} onDismiss={briefing.dismiss} onClear={() => briefing.clear('news')} onSetup={() => openSettings('settings-briefing-feed')} briefingNewsOn={settings.briefing.news} delay={0.24} />
+                  <NewsCard items={newsItems} onAskAI={askAI} onToggleTts={briefing.setIncluded} onDismiss={briefing.dismiss} onClear={() => briefing.clear('news')} onSetup={() => openSettings('settings-briefing-feed')} briefingNewsOn={settings.briefing.news} readOnly={!isToday} delay={0.24} />
                 </div>
               )}
               {widgets.serverPulse && (
                 <div className={`lg:self-start ${widgets.news ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
-                  <ServerPulse notices={serverNotices} onDismiss={briefing.dismiss} onClear={() => briefing.clear('server')} delay={0.28} />
+                  <ServerPulse notices={serverNotices} onDismiss={briefing.dismiss} onClear={() => briefing.clear('server')} readOnly={!isToday} delay={0.28} />
                 </div>
               )}
             </div>
           )}
         </div>
       </main>
+
+      <DayNavigator viewedDate={activeDate} onNavigate={navigateDay} />
+      {!isToday && (
+        <div
+          aria-hidden
+          className={`pointer-events-none fixed inset-0 z-40 border-2 ${relation.direction < 0 ? 'border-amber-400/25' : 'border-accent/30'}`}
+        />
+      )}
 
       <Toasts toasts={toasts} />
 
@@ -391,6 +477,7 @@ export default function App() {
         onClose={closeTimeline}
         now={now}
         today={today}
+        date={activeDate}
         blocks={blocks}
         events={timelineEvents}
         timelineCalendar={selectedTimelineCalendar}
@@ -399,6 +486,7 @@ export default function App() {
         onEdit={(block) => setBlockEditor({ open: true, block })}
         onToggleEvent={toggleTimelineEvent}
         onEditEvent={(event) => setEventEditor({ open: true, event })}
+        onNavigate={goToDate}
       />
       <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
       <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={writableCalendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
@@ -406,8 +494,10 @@ export default function App() {
       <JournalSheet
         open={journalOpen}
         onClose={closeJournal}
-        entry={todayEntry}
+        entry={activeEntry}
         history={history}
+        date={activeDate}
+        isToday={isToday}
         onSave={saveEntry}
         unfinishedTasks={unfinishedTasks}
         onRescheduleTask={rescheduleTask}

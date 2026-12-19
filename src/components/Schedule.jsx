@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { CalendarClock, LocateFixed, Plus } from 'lucide-react'
 import Card, { CardHeader } from './Card'
 import TimelineView, { SLOT, timelineDayBadge } from './TimelineView'
@@ -10,6 +10,7 @@ export { SLOT }
 export default function Schedule({
   now,
   today,
+  date,
   blocks,
   events = [],
   timelineCalendar = '',
@@ -18,13 +19,13 @@ export default function Schedule({
   onEdit,
   onToggleEvent,
   onEditEvent,
+  onNavigate,
   onOpenTimeline,
   delay,
 }) {
   const desktop = useMediaQuery('(min-width: 1024px)')
   const viewRef = useRef(null)
-  const [viewDate, setViewDate] = useState(today)
-  const activeDate = desktop ? viewDate : today
+  const activeDate = date || today
   const isToday = activeDate === today
   const dayBadge = timelineDayBadge(activeDate, today)
 
@@ -74,6 +75,7 @@ export default function Schedule({
         mode={desktop ? 'full' : 'preview'}
         now={now}
         today={today}
+        date={activeDate}
         blocks={blocks}
         events={events}
         timelineCalendar={timelineCalendar}
@@ -82,7 +84,7 @@ export default function Schedule({
         onEdit={onEdit}
         onToggleEvent={onToggleEvent}
         onEditEvent={onEditEvent}
-        onDateChange={setViewDate}
+        onNavigate={onNavigate}
         onOpenTimeline={onOpenTimeline}
       />
     </Card>

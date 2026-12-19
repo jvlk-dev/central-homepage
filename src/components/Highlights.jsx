@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Cake, CalendarHeart, ListTodo, Plus, Wrench } from 'lucide-react'
 import CheckCircle from './CheckCircle'
 import { eventsOn } from '../lib/events'
-import { dateKey } from '../lib/time'
 
 const BIRTHDAY = /birthday|narozen/i
 
@@ -28,10 +27,10 @@ function Row({ icon: Icon, tint, title, meta, tag, tagColor, leading, muted }) {
   )
 }
 
-/** Scrollable list of the day highlights: all-day milestones, server notices and to-dos. */
-export default function Highlights({ now, events, calendars, notices, todos, onToggleTodo, onAddTodo, onClearDone }) {
+/** Scrollable list of the day highlights: all-day milestones, server notices and to-dos for the viewed day. */
+export default function Highlights({ date, isToday = true, events, calendars, notices, todos, onToggleTodo, onAddTodo, onClearDone }) {
   const [draft, setDraft] = useState('')
-  const milestones = eventsOn(events, dateKey(now)).filter((e) => e.allDay)
+  const milestones = eventsOn(events, date).filter((e) => e.allDay)
   const open = todos.filter((t) => !t.done)
   const finished = todos.length - open.length
   const count = milestones.length + notices.length + open.length
@@ -77,7 +76,7 @@ export default function Highlights({ now, events, calendars, notices, todos, onT
         </AnimatePresence>
         {milestones.length + notices.length + todos.length === 0 && (
           <li className="flex items-center gap-2 px-2.5 py-3 text-xs text-zinc-600">
-            <ListTodo size={13} /> No highlights for today. Add a to-do below.
+            <ListTodo size={13} /> No highlights for {isToday ? 'today' : 'this day'}. Add a to-do below.
           </li>
         )}
       </ul>

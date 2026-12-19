@@ -50,6 +50,20 @@ db.exec(`
     completed_at DATETIME,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+
+  CREATE TABLE IF NOT EXISTS weather_days (
+    date         TEXT NOT NULL, -- YYYY-MM-DD (local day of the location)
+    location_key TEXT NOT NULL, -- "lat,lon"
+    temp         REAL,
+    code         INTEGER,
+    is_day       INTEGER,
+    wind         REAL,
+    high         REAL,
+    low          REAL,
+    source       TEXT,          -- live | archive
+    fetched_at   TEXT NOT NULL,
+    PRIMARY KEY (date, location_key)
+  );
 `)
 
 /* ---------- migrations ---------- */

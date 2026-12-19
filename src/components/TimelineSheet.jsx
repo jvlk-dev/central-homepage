@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { LocateFixed, Plus } from 'lucide-react'
 import Sheet from './Sheet'
 import TimelineView, { timelineDayBadge } from './TimelineView'
@@ -10,6 +10,7 @@ export default function TimelineSheet({
   onClose,
   now,
   today,
+  date,
   blocks,
   events = [],
   timelineCalendar = '',
@@ -18,14 +19,11 @@ export default function TimelineSheet({
   onEdit,
   onToggleEvent,
   onEditEvent,
+  onNavigate,
 }) {
   const desktop = useMediaQuery('(min-width: 1024px)')
   const viewRef = useRef(null)
-  const [viewDate, setViewDate] = useState(today)
-
-  useEffect(() => {
-    setViewDate(today)
-  }, [open, today])
+  const viewDate = date || today
 
   useEffect(() => {
     if (open && desktop) onClose()
@@ -69,6 +67,7 @@ export default function TimelineSheet({
         mode="full"
         now={now}
         today={today}
+        date={viewDate}
         blocks={blocks}
         events={events}
         timelineCalendar={timelineCalendar}
@@ -77,7 +76,7 @@ export default function TimelineSheet({
         onEdit={onEdit}
         onToggleEvent={onToggleEvent}
         onEditEvent={onEditEvent}
-        onDateChange={setViewDate}
+        onNavigate={onNavigate}
       />
     </Sheet>
   )

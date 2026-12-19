@@ -1,6 +1,6 @@
 import { eventsOn } from './events'
 import { describeWeather } from './weather'
-import { dateKey, fmtTime } from './time'
+import { dateKey, fmtTime, parseKey } from './time'
 
 const sentence = (s) => (/[.!?…]$/.test(s) ? s : `${s}.`)
 const spoken = (item) => [item.title, item.summary].filter(Boolean).map(sentence).join(' ')
@@ -11,16 +11,18 @@ export const GREETING = { morning: 'Good morning', afternoon: 'Good afternoon', 
 export const CHARS_PER_SECOND = 15
 
 /**
- * Builds the vocalised morning-briefing script as labelled segments.
+ * Builds the vocalised morning-briefing script as labelled segments for the viewed day.
  * Which segments exist is controlled by the briefing preferences; server notices and news are further limited to the
- * briefing items marked "include in TTS". `weather` is the live reading (or null while it is unavailable).
+ * briefing items marked "include in TTS". `weather` is the live reading (or null while it is unavailable); the live
+ * weather segment is only included for the present day.
  */
-export function buildBriefing({ period, now, prefs, events, todos, items, weather, location }) {
+export function buildBriefing({ period, now, viewedDate, isToday = true, prefs, events, todos, items, weather, location }) {
   const segments = []
-  const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+  const dayKey = viewedDate ?? dateKey(now)
+  const date = parseKey(dayKey).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
   segments.push({ id: 'intro', label: 'Greeting', text: `${GREETING[period]}. This is your briefing for ${date}.` })
 
-  if (prefs.weather && weather) {
+  if (prefs.weather && weather && isToday) {
     segments.push({
       id: 'weather',
       label: 'Weather',
@@ -29,14 +31,15 @@ export function buildBriefing({ period, now, prefs, events, todos, items, weathe
   }
 
   if (prefs.agenda) {
-    const today = eventsOn(events, dateKey(now))
+    const dayEvents = eventsOn(events, dayKey)
     const open = todos.filter((t) => !t.done)
+    const dayWord = isToday ? 'today' : 'on this day'
     const parts = []
-    if (today.length) {
-      const list = today.map((e) => (e.allDay ? `${e.title}, all day` : `${e.title} at ${fmtTime(e.start)}`)).join('; ')
-      parts.push(`You have ${today.length} ${today.length === 1 ? 'event' : 'events'} today: ${list}.`)
+    if (dayEvents.length) {
+      const list = dayEvents.map((e) => (e.allDay ? `${e.title}, all day` : `${e.title} at ${fmtTime(e.start)}`)).join('; ')
+      parts.push(`You have ${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'} ${dayWord}: ${list}.`)
     } else {
-      parts.push('Your calendar is clear today.')
+      parts.push(`Your calendar is clear ${dayWord}.`)
     }
     if (open.length) {
       const first = open[0]

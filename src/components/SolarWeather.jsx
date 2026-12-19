@@ -14,29 +14,47 @@ const subControl = (t) => [0, 1].map((i) => P0[i] + t * (C[i] - P0[i]))
 
 const badge = 'inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-400'
 
-function WeatherBadge({ location, weather, status }) {
+function WeatherBadge({ location, weather, status, isToday }) {
+  if (isToday) {
+    if (weather) {
+      const { label, Icon } = describeWeather(weather.code, weather.isDay)
+      return (
+        <span className={badge} title={`High ${weather.high}° · Low ${weather.low}° · Wind ${weather.wind} km/h`}>
+          <Icon size={13} className="text-mist" />
+          {location.name} · {weather.temp}°C · {label}
+        </span>
+      )
+    }
+    if (status === 'error') {
+      return (
+        <span className={badge}>
+          <CloudOff size={13} className="text-zinc-500" />
+          Weather unavailable
+        </span>
+      )
+    }
+    return <span className={`${badge} animate-pulse`}>Loading weather…</span>
+  }
+  if (status === 'loading') return <span className={`${badge} animate-pulse`}>Loading weather record…</span>
   if (weather) {
-    const { label, Icon } = describeWeather(weather.code, weather.isDay)
+    const { label, Icon } = describeWeather(weather.code, weather.isDay ?? true)
     return (
-      <span className={badge} title={`High ${weather.high}° · Low ${weather.low}° · Wind ${weather.wind} km/h`}>
+      <span className={badge} title={`Recorded high ${weather.high}° · low ${weather.low}° · wind ${weather.wind} km/h`}>
         <Icon size={13} className="text-mist" />
-        {location.name} · {weather.temp}°C · {label}
+        {location.name} · {weather.high}° / {weather.low}° · {label}
       </span>
     )
   }
-  if (status === 'error') {
-    return (
-      <span className={badge}>
-        <CloudOff size={13} className="text-zinc-500" />
-        Weather unavailable
-      </span>
-    )
-  }
-  return <span className={`${badge} animate-pulse`}>Loading weather…</span>
+  return (
+    <span className={badge}>
+      <CloudOff size={13} className="text-zinc-500" />
+      No weather record
+    </span>
+  )
 }
 
-/** Day/night indicator from the location's real sunrise and sunset + a live Open-Meteo weather badge. */
-export default function SolarWeather({ now, location, weather: { weather, status } }) {
+/** Day/night indicator from the location's real sunrise and sunset + a live or historical weather badge. */
+export default function SolarWeather({ now, location, weather: { weather, status }, isToday = true }) {
   const s = solarState(now, location)
   const [x, y] = along(s.isDay ? s.progress : 0.5)
   const Orb = s.isDay ? Sun : Moon
@@ -49,7 +67,7 @@ export default function SolarWeather({ now, location, weather: { weather, status
           <Orb size={15} className={s.isDay ? 'text-gold' : 'text-accent'} />
           {s.isDay ? 'Daylight' : 'Night'} in {location.name}
         </p>
-        <WeatherBadge location={location} weather={weather} status={status} />
+        <WeatherBadge location={location} weather={weather} status={status} isToday={isToday} />
       </div>
 
       <svg viewBox="0 0 220 70" className="mt-2 h-20 w-full" aria-hidden>

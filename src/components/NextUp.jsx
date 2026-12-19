@@ -10,7 +10,7 @@ const hms = (ms) => {
 const clock = (ms) => fmtTime(new Date(ms).getHours() * 60 + new Date(ms).getMinutes())
 
 /** High-visibility banner: the next scheduled item and the time left until it starts. */
-export default function NextUp({ now, schedule, done, total }) {
+export default function NextUp({ now, schedule, done, total, isToday = true }) {
   const { current, next } = schedule
   const focus = next ?? current // when nothing follows, spotlight what is running
   const t = now.getTime()
@@ -46,7 +46,7 @@ export default function NextUp({ now, schedule, done, total }) {
           </div>
         </motion.div>
       ) : (
-        <p className="relative mt-3 text-sm text-zinc-400">Nothing scheduled today.</p>
+        <p className="relative mt-3 text-sm text-zinc-400">Nothing scheduled {isToday ? 'today' : 'for this day'}.</p>
       )}
 
       {next && current && (

@@ -5,6 +5,7 @@ import express from 'express'
 import multer from 'multer'
 import sharp from 'sharp'
 import * as briefing from './briefing.js'
+import * as weather from './weather.js'
 import { db, ICONS_DIR, UPLOADS_DIR } from './db.js'
 import { CaldavError, createEvent, deleteObject, updateEventTime } from './caldav.js'
 import { HttpError, bad, isObject } from './http.js'
@@ -30,6 +31,14 @@ function pattern(body, field, re, hint, required = true) {
   const v = str(body, field, { max: 32, required })
   if (v !== null && !re.test(v)) throw bad(`"${field}" must look like ${hint}`)
   return v
+}
+
+function num(value, field, { min = -Infinity, max = Infinity, integer = false } = {}) {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
+    throw bad(`"${field}" must be a number between ${min} and ${max}`)
+  }
+  return n
 }
 
 const requireBody = (req) => {
@@ -436,8 +445,52 @@ const deleteTimelineEvent = async (req, res) => {
 api.delete('/timeline/:uid', deleteTimelineEvent)
 api.post('/timeline/:uid/delete', deleteTimelineEvent)
 
-// Briefing items (news cards and server notices)
-api.get('/briefing', (_req, res) => res.json(briefing.listActive()))
+// Briefing items (news cards and server notices). Without parameters: live active cards.
+// With from/to (ISO instants): that range, optionally including dismissed cards for historical views.
+api.get('/briefing', (req, res) => {
+  const { from, to, includeDismissed } = req.query
+  if (from !== undefined || to !== undefined) {
+    if (typeof from !== 'string' || typeof to !== 'string') throw bad('"from" and "to" must both be ISO date-times')
+    const fromMs = Date.parse(from)
+    const toMs = Date.parse(to)
+    if (Number.isNaN(fromMs) || Number.isNaN(toMs)) throw bad('"from" and "to" must be ISO date-times')
+    if (toMs <= fromMs || toMs - fromMs > 93 * DAY_MS) throw bad('"to" must be after "from", and the range may span at most 92 days')
+    const include = includeDismissed === 'true' || includeDismissed === '1'
+    res.json(briefing.listForRange(new Date(fromMs).toISOString(), new Date(toMs).toISOString(), include))
+    return
+  }
+  res.json(briefing.listActive())
+})
+
+// Daily weather summaries: POST records a day's reading, GET returns it (archive-fetched and cached for past days).
+api.post('/weather/day', (req, res) => {
+  const body = requireBody(req)
+  const date = pattern(body, 'date', DATE_RE, 'YYYY-MM-DD')
+  if (Number.isNaN(dayMs(date))) throw bad('"date" is not a real date')
+  const lat = num(body.lat, 'lat', { min: -90, max: 90 })
+  const lon = num(body.lon, 'lon', { min: -180, max: 180 })
+  const tz = str(body, 'tz', { max: 64 }) ?? 'auto'
+  const temp = num(body.temp, 'temp', { min: -150, max: 150 })
+  const high = num(body.high, 'high', { min: -150, max: 150 })
+  const low = num(body.low, 'low', { min: -150, max: 150 })
+  const wind = num(body.wind, 'wind', { min: 0, max: 1000 })
+  const code = num(body.code, 'code', { min: 0, max: 999, integer: true })
+  const isDay = body.isDay === true || body.isDay === 1 || body.isDay === 'true'
+  const record = weather.recordDay(date, { lat, lon, tz }, { temp, code, isDay, wind, high, low }, 'live')
+  res.json({ record })
+})
+
+api.get('/weather/day', async (req, res) => {
+  const date = dateParam(req.query.date, 'date')
+  if (!date) throw bad('Query parameter "date" is required')
+  if (Number.isNaN(dayMs(date))) throw bad('Query parameter "date" is not a real date')
+  const lat = num(req.query.lat, 'lat', { min: -90, max: 90 })
+  const lon = num(req.query.lon, 'lon', { min: -180, max: 180 })
+  const tzRaw = req.query.tz
+  const tz = typeof tzRaw === 'string' && tzRaw && tzRaw.length <= 64 ? tzRaw : 'auto'
+  const record = await weather.getDay(date, { lat, lon, tz })
+  res.json({ record })
+})
 
 api.post('/briefing', requireWebhookToken, (req, res) => {
   if (Array.isArray(req.body)) {

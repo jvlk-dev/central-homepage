@@ -7,7 +7,6 @@ import { bad, httpUrl, isObject } from './http.js'
  * Deleting a card only hides it ("dismissed"), so a feed or workflow that re-sends the same URL does not bring it back.
  */
 
-const RETENTION_DAYS = 30
 const MAX_ACTIVE = 100
 
 // Categories that belong on the Server pulse card; everything else is a news card.
@@ -26,7 +25,8 @@ const sql = {
   setTts: db.prepare('UPDATE briefing_items SET include_in_tts = ? WHERE id = ?'),
   dismiss: db.prepare('UPDATE briefing_items SET dismissed = 1 WHERE id = ?'),
   dismissAll: db.prepare('UPDATE briefing_items SET dismissed = 1 WHERE dismissed = 0'),
-  prune: db.prepare('DELETE FROM briefing_items WHERE created_at < ?'),
+  rangeActive: db.prepare('SELECT * FROM briefing_items WHERE created_at >= ? AND created_at < ? AND dismissed = 0 ORDER BY created_at DESC, rowid DESC'),
+  rangeAll: db.prepare('SELECT * FROM briefing_items WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC, rowid DESC'),
 }
 
 const out = (r) => ({
@@ -38,6 +38,7 @@ const out = (r) => ({
   kind: kindOf(r.category),
   url: r.url,
   include_in_tts: !!r.include_in_tts,
+  dismissed: !!r.dismissed,
   created_at: r.created_at,
 })
 
@@ -89,9 +90,14 @@ export function addItem(row) {
 }
 
 
+/** Active cards for the live view. Cards are kept indefinitely so past days still have their briefing history. */
 export function listActive() {
-  sql.prune.run(new Date(Date.now() - RETENTION_DAYS * 86_400_000).toISOString())
   return sql.active.all(MAX_ACTIVE).map(out)
+}
+
+/** Cards created in [fromIso, toIso); dismissed cards only included for historical read-only views. */
+export function listForRange(fromIso, toIso, includeDismissed = false) {
+  return (includeDismissed ? sql.rangeAll : sql.rangeActive).all(fromIso, toIso).map(out)
 }
 
 export function setIncludeInTts(id, value) {

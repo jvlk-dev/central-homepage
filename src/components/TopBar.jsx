@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion'
 import { Download, Settings2 } from 'lucide-react'
+import DayPicker from './DayPicker'
 import { fmtClock, fmtDateCz } from '../lib/time'
 
-/** Prominent Czech 24-hour date & time, with install + settings controls on the right. */
-export default function TopBar({ now, canInstall, onInstall, onOpenSettings }) {
+/** Prominent Czech 24-hour date & time, with Day Picker, install and settings controls on the right. */
+export default function TopBar({ now, canInstall, onInstall, onOpenSettings, viewedDate, today, isToday, onPickDay, onToday }) {
   const [hm, ss] = [fmtClock(now).slice(0, 5), fmtClock(now).slice(6)]
 
   return (
@@ -26,6 +27,7 @@ export default function TopBar({ now, canInstall, onInstall, onOpenSettings }) {
             Install
           </button>
         )}
+        <DayPicker viewedDate={viewedDate} today={today} isToday={isToday} onPickDay={onPickDay} onToday={onToday} />
         <motion.button whileTap={{ scale: 0.9, rotate: 30 }} whileHover={{ rotate: 45 }} onClick={() => onOpenSettings()} aria-label="Open settings" className="grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-zinc-900/80 text-zinc-300 transition-colors hover:bg-white/10 md:bg-white/[0.05] md:backdrop-blur-xl">
           <Settings2 size={18} />
         </motion.button>

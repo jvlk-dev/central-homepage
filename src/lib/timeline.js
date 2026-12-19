@@ -34,8 +34,8 @@ export const taskTimeLabel = (event) => {
 const addLocalDay = (date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1, date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds())
 
-/** Next times for the Evening Goodbye triage actions. Returns { allDay, start, end } for the API. */
-export function rescheduleTimes(event, mode, customValue) {
+/** Next times for the Evening Goodbye triage actions. `baseDate` is the viewed day ("tomorrow" is relative to it). */
+export function rescheduleTimes(event, mode, customValue, baseDate = new Date()) {
   if (event.allDay) {
     const startKey = typeof event.remoteStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.remoteStart) ? event.remoteStart : event.date
     const endKey = typeof event.remoteEnd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.remoteEnd) ? event.remoteEnd : dateKey(addDays(parseKey(startKey), 1))
@@ -58,10 +58,9 @@ export function rescheduleTimes(event, mode, customValue) {
   const duration = Math.max(60_000, originalEnd.getTime() - originalStart.getTime() || 3_600_000)
   let start
   if (mode === 'tomorrow-0900') {
-    const base = new Date()
-    start = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 9, 0, 0, 0)
+    start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + 1, 9, 0, 0, 0)
   } else if (mode === 'plus-one-day') {
-    start = addLocalDay(Number.isNaN(originalStart.getTime()) ? new Date() : originalStart)
+    start = addLocalDay(Number.isNaN(originalStart.getTime()) ? baseDate : originalStart)
   } else if (mode === 'custom' && customValue) {
     start = new Date(customValue)
   } else {

@@ -53,8 +53,8 @@ function DismissButton({ title, onClick }) {
 
 const askPrompt = (n) => `Summarise this and tell me what matters: ${n.title}. ${n.summary}${n.url ? ` (${n.url})` : ''}`.trim()
 
-/** News cards pushed to the briefing API (n8n, RSS). Each can be expanded, sent to Ask AI, added to the audio briefing or dismissed. */
-export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onClear, onSetup, briefingNewsOn, delay }) {
+/** News cards pushed to the briefing API (n8n, RSS). Read-only for historical days. */
+export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onClear, onSetup, briefingNewsOn, readOnly = false, delay }) {
   const [openId, setOpenId] = useState(null)
   const included = items.filter((n) => n.include_in_tts).length
 
@@ -66,25 +66,35 @@ export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onCle
         right={
           items.length > 0 && (
             <div className="flex items-center gap-3">
-              <span className="eyebrow">
-                {included} of {items.length} in audio briefing
-              </span>
-              <button onClick={() => window.confirm(`Dismiss all ${items.length} cards in the briefing feed?`) && onClear()} className="text-[11px] text-zinc-500 transition-colors hover:text-blush">
-                Clear all
-              </button>
+              {readOnly ? (
+                <span className="eyebrow">
+                  {items.length} {items.length === 1 ? 'card' : 'cards'}
+                </span>
+              ) : (
+                <>
+                  <span className="eyebrow">
+                    {included} of {items.length} in audio briefing
+                  </span>
+                  <button onClick={() => window.confirm(`Dismiss all ${items.length} cards in the briefing feed?`) && onClear()} className="text-[11px] text-zinc-500 transition-colors hover:text-blush">
+                    Clear all
+                  </button>
+                </>
+              )}
             </div>
           )
         }
       />
-      {items.length > 0 && !briefingNewsOn && <p className="-mt-2 mb-3 rounded-xl border border-gold/20 bg-gold/[0.06] px-3.5 py-2 text-xs text-gold">Tech news is switched off in the briefing preferences, so these picks are not read out yet.</p>}
+      {items.length > 0 && !briefingNewsOn && !readOnly && <p className="-mt-2 mb-3 rounded-xl border border-gold/20 bg-gold/[0.06] px-3.5 py-2 text-xs text-gold">Tech news is switched off in the briefing preferences, so these picks are not read out yet.</p>}
 
       {items.length === 0 && (
         <div className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center">
-          <p className="text-sm text-zinc-400">No briefing items yet</p>
+          <p className="text-sm text-zinc-400">{readOnly ? 'No briefing items for this day' : 'No briefing items yet'}</p>
           <p className="mx-auto mt-1 max-w-md text-xs text-zinc-600">Cards appear here when your workflow posts to the briefing API or an RSS feed delivers new articles.</p>
-          <button onClick={onSetup} className="mt-2 text-xs text-accent hover:underline">
-            Set up the briefing feed
-          </button>
+          {!readOnly && (
+            <button onClick={onSetup} className="mt-2 text-xs text-accent hover:underline">
+              Set up the briefing feed
+            </button>
+          )}
         </div>
       )}
 
@@ -101,12 +111,13 @@ export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onCle
                   aria-expanded={open}
                   onClick={toggleOpen}
                   onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleOpen())}
-                  className={`cursor-pointer rounded-2xl border p-4 transition-colors ${open ? 'border-white/10 bg-white/[0.05]' : 'border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.04]'}`}
+                  className={`cursor-pointer rounded-2xl border p-4 transition-colors ${open ? 'border-white/10 bg-white/[0.05]' : 'border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.04]'} ${n.dismissed ? 'opacity-70' : ''}`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
                         <span className="rounded-full border border-gold/20 bg-gold/10 px-2 py-0.5 font-medium capitalize text-gold">{n.category}</span>
+                        {n.dismissed && <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-medium text-zinc-500">Dismissed</span>}
                         {n.include_in_tts && <span className="rounded-full border border-sage/25 bg-sage/10 px-2 py-0.5 font-medium text-sage">In briefing</span>}
                         <span>{[n.source, fmtAgo(n.created_at)].filter(Boolean).join(' · ')}</span>
                       </div>
@@ -114,8 +125,8 @@ export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onCle
                     </div>
                     <div className="flex items-center gap-1.5">
                       <AskAI onClick={() => onAskAI({ prompt: askPrompt(n) })} />
-                      <BriefingToggle on={n.include_in_tts} onClick={() => onToggleTts(n.id, !n.include_in_tts)} />
-                      <DismissButton title={n.title} onClick={() => onDismiss(n.id)} />
+                      {!readOnly && <BriefingToggle on={n.include_in_tts} onClick={() => onToggleTts(n.id, !n.include_in_tts)} />}
+                      {!readOnly && <DismissButton title={n.title} onClick={() => onDismiss(n.id)} />}
                       <ChevronDown size={16} className={`text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} />
                     </div>
                   </div>

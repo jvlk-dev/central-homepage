@@ -114,6 +114,7 @@ const TimelineView = forwardRef(function TimelineView(
     mode = 'full',
     now,
     today,
+    date,
     blocks,
     events = [],
     timelineCalendar = '',
@@ -122,7 +123,7 @@ const TimelineView = forwardRef(function TimelineView(
     onEdit,
     onToggleEvent,
     onEditEvent,
-    onDateChange,
+    onNavigate,
     onOpenTimeline,
   },
   ref,
@@ -134,18 +135,17 @@ const TimelineView = forwardRef(function TimelineView(
   const scrollIntent = useRef('now')
   const rollLock = useRef(false)
   const todayKey = today || dateKey(now)
-  const [currentDate, setCurrentDate] = useState(todayKey)
+  const viewDate = date || todayKey
   const [direction, setDirection] = useState(0)
-  const prevToday = useRef(todayKey)
+  const prevDate = useRef(viewDate)
 
   useEffect(() => {
-    if (prevToday.current === todayKey) return
-    const previous = prevToday.current
-    prevToday.current = todayKey
-    setCurrentDate((d) => (d === previous ? todayKey : d))
-  }, [todayKey])
+    if (prevDate.current === viewDate) return
+    const diff = Math.round((parseKey(viewDate) - parseKey(prevDate.current)) / DAY_MS)
+    if (diff) setDirection(diff > 0 ? 1 : -1)
+    prevDate.current = viewDate
+  }, [viewDate])
 
-  const viewDate = isFull ? currentDate : todayKey
   const nowMin = minutesOf(now)
   const daysFromToday = Math.round((parseKey(viewDate) - parseKey(todayKey)) / DAY_MS)
   const isToday = daysFromToday === 0
@@ -162,7 +162,7 @@ const TimelineView = forwardRef(function TimelineView(
 
   // In calendar mode the grid is fed strictly by events from the designated timeline calendar.
   const items = useMemo(() => {
-    if (!timelineMode) return isToday ? blocks : []
+    if (!timelineMode) return blocks
     return activeEvents
       .filter((e) => !e.allDay)
       .map((e, i) => {
@@ -172,7 +172,7 @@ const TimelineView = forwardRef(function TimelineView(
         const end = Math.max(start + 1, Math.min(DAY_END, rawEnd))
         return { id: e.id || `${e.uid ?? 'event'}-${i}`, title: e.title, start, dur: end - start, done: !!e.is_completed, type: 'work', event: e }
       })
-  }, [blocks, activeEvents, isToday, timelineMode])
+    }, [blocks, activeEvents, timelineMode])
 
   const laidOut = useMemo(() => layoutBlocks(items), [items])
   const done = (timelineMode ? [...items.map((b) => b.done), ...allDayEvents.map((e) => !!e.is_completed)] : blocks.filter((b) => b.done)).filter(Boolean).length
@@ -180,15 +180,19 @@ const TimelineView = forwardRef(function TimelineView(
   const workoutMins = timelineMode ? 0 : blocks.filter((b) => b.type === 'workout').reduce((s, b) => s + b.dur, 0)
 
   const previewSpan = PREVIEW_HOURS * 60
-  const windowStart = Math.min(Math.max(Math.floor(nowMin / SLOT) * SLOT, DAY_START), DAY_END - previewSpan)
+  const firstItemStart = items.length ? Math.min(...items.map((b) => b.start)) : DAY_START
+  const windowAnchor = isToday ? Math.floor(nowMin / SLOT) * SLOT : Math.floor(firstItemStart / SLOT) * SLOT
+  const windowStart = Math.min(Math.max(windowAnchor, DAY_START), DAY_END - previewSpan)
   const windowEnd = windowStart + previewSpan
   const previewSlots = useMemo(() => SLOTS.filter((min) => min >= windowStart && min < windowEnd), [windowStart, windowEnd])
   const windowHeight = previewSlots.length * SLOT_H
   const previewMinutes = windowEnd - windowStart
   const previewHours = previewMinutes / 60
-  const previewHeading = previewMinutes >= 60
-    ? `Next ${Number.isInteger(previewHours) ? previewHours : previewHours.toFixed(1)} ${previewHours === 1 ? 'hour' : 'hours'}`
-    : `Next ${previewMinutes} min`
+  const previewHeading = !isToday
+    ? 'Day preview'
+    : previewMinutes >= 60
+      ? `Next ${Number.isInteger(previewHours) ? previewHours : previewHours.toFixed(1)} ${previewHours === 1 ? 'hour' : 'hours'}`
+      : `Next ${previewMinutes} min`
 
   const previewLayout = useMemo(() => {
     if (isFull) return []
@@ -248,7 +252,7 @@ const TimelineView = forwardRef(function TimelineView(
       cancelAnimationFrame(first)
       cancelAnimationFrame(second)
     }
-  }, [currentDate, applyScrollIntent])
+  }, [viewDate, applyScrollIntent])
 
   const rollDay = (delta) => {
     if (rollLock.current) return
@@ -256,7 +260,7 @@ const TimelineView = forwardRef(function TimelineView(
     setTimeout(() => { rollLock.current = false }, 420)
     setDirection(delta)
     scrollIntent.current = delta > 0 ? 'top' : 'bottom'
-    setCurrentDate((d) => dateKey(addDays(parseKey(d), delta)))
+    onNavigate?.(dateKey(addDays(parseKey(viewDate), delta)))
   }
 
   useEffect(() => {
@@ -332,13 +336,13 @@ const TimelineView = forwardRef(function TimelineView(
       el.removeEventListener('touchend', clearTouch)
       el.removeEventListener('touchcancel', clearTouch)
     }
-  }, [currentDate, isFull])
+  }, [viewDate, isFull, onNavigate])
 
   const jumpToToday = () => {
     if (isToday) return
     setDirection(daysFromToday < 0 ? 1 : -1)
     scrollIntent.current = 'now-smooth'
-    setCurrentDate(todayKey)
+    onNavigate?.(todayKey)
   }
 
   const nextFree = useCallback(
@@ -349,12 +353,8 @@ const TimelineView = forwardRef(function TimelineView(
   useImperativeHandle(ref, () => ({
     scrollToNow,
     nextFree,
-    getAddTarget: () => ({ start: nextFree(), date: viewDate }),
-  }), [scrollToNow, nextFree, viewDate])
-
-  useEffect(() => {
-    onDateChange?.(viewDate)
-  }, [onDateChange, viewDate])
+    getAddTarget: () => ({ start: isToday ? nextFree() : Math.min(DAY_END - SLOT, Math.max(DAY_START, 9 * 60)), date: viewDate }),
+  }), [scrollToNow, nextFree, isToday, viewDate])
 
   const renderRows = (slots) =>
     slots.map((min) => {
@@ -438,7 +438,7 @@ const TimelineView = forwardRef(function TimelineView(
 
   const dayPanel = (
     <motion.div
-      key={currentDate}
+      key={viewDate}
       custom={direction}
       variants={dayRollVariants}
       initial="enter"
@@ -533,13 +533,13 @@ const TimelineView = forwardRef(function TimelineView(
             </div>
           ) : (
             <p className="rounded-xl border border-dashed border-white/10 px-3.5 py-2.5 text-xs text-zinc-500">
-              No more time slots today. Open the full timeline to check the day.
+              {isToday ? 'No more time slots today. Open the full timeline to check the day.' : 'No time slots in this preview. Open the full timeline to check the day.'}
             </p>
           )}
 
           {laterItems.length > 0 && (
             <p className="mt-3 text-xs leading-relaxed text-zinc-500">
-              <span className="font-medium text-zinc-400">Later today:</span>{' '}
+              <span className="font-medium text-zinc-400">{isToday ? 'Later today:' : 'Later that day:'}</span>{' '}
               {laterItems.map((b, i) => (
                 <span key={`${b.id}-${i}`}>
                   {i > 0 && ' · '}

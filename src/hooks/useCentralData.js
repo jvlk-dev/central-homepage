@@ -20,14 +20,14 @@ const objectOrEmpty = (stored) => (stored && typeof stored === 'object' && !Arra
 
 /**
  * Every persisted collection in one place; each is a [value, setValue] pair backed by localStorage.
- * Settings, apps, calendars, events, countdowns and today's schedule are also synced to the server (/api), where they are
- * stored in SQLite; journal and to-dos stay on this device. Nothing is pre-filled: a fresh install starts empty.
- * `today` (YYYY-MM-DD) selects the schedule day.
+ * Settings, apps, calendars, events, countdowns and the viewed day's schedule are also synced to the server (/api), where
+ * they are stored in SQLite; journal and to-dos stay on this device. Nothing is pre-filled: a fresh install starts empty.
+ * `date` (YYYY-MM-DD) selects the schedule day being viewed.
  */
-export function useCentralData(today) {
+export function useCentralData(date) {
   return {
     settings: useSyncedSetting(STORAGE.settings, 'settings', hydrateSettings),
-    blocks: useSyncedList(STORAGE.blocks, listOrEmpty, scheduleApi, today),
+    blocks: useSyncedList(STORAGE.blocks, listOrEmpty, scheduleApi, date),
     journal: useLocalStorage(STORAGE.journal, null, objectOrEmpty),
     apps: useSyncedSetting(STORAGE.apps, 'apps', listOrEmpty),
     calendars: useSyncedSetting(STORAGE.calendars, 'calendars', listOrEmpty),

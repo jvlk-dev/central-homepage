@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calendarApi } from '../lib/api'
 import { remoteCalendars, toUiEvents } from '../lib/remoteEvents'
 import { addDays, dateKey, parseKey } from '../lib/time'
@@ -10,24 +10,28 @@ const DAYS_AHEAD = 60
 const EMPTY = { configured: false, error: null, syncedAt: null, calendars: [], events: [] }
 
 /**
- * Events from the Nextcloud calendar the server syncs (read-only). `today` (YYYY-MM-DD) anchors the requested window.
+ * Events from the Nextcloud calendar the server syncs (read-only). `anchorDate` (YYYY-MM-DD) anchors the requested window.
  * Returns { events, calendars, configured, error, syncedAt, reload } in the app's event / calendar shapes.
- * While the server is unreachable the last result stays on screen.
+ * While the server is unreachable the last result stays on screen; a new anchor discards the old window immediately.
  */
-export function useRemoteCalendar(today) {
+export function useRemoteCalendar(anchorDate) {
   const [state, setState] = useState(EMPTY)
+  const requestId = useRef(0)
 
   const reload = useCallback(async () => {
+    const id = ++requestId.current
     try {
-      const base = parseKey(today)
+      const base = parseKey(anchorDate)
       const result = await calendarApi.events(dateKey(addDays(base, -DAYS_BEHIND)), dateKey(addDays(base, DAYS_AHEAD)))
-      setState(result)
+      if (id === requestId.current) setState(result)
     } catch {
       /* offline / server down: keep what we have */
     }
-  }, [today])
+  }, [anchorDate])
 
   useEffect(() => {
+    // Drop events from the previous window so another day's entries cannot show under this date.
+    setState((s) => (s.events.length ? { ...s, events: [] } : s))
     reload()
     const timer = setInterval(reload, POLL_MS)
     const onVisible = () => document.visibilityState === 'visible' && reload()
