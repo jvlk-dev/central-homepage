@@ -11,6 +11,7 @@ import NewsCard from './components/NewsCard'
 import QuickLaunchBar from './components/QuickLaunchBar'
 import Schedule from './components/Schedule'
 import ServerPulse from './components/ServerPulse'
+import TimelineSheet from './components/TimelineSheet'
 import SettingsSheet from './components/SettingsSheet'
 import Toasts from './components/Toasts'
 import TopBar from './components/TopBar'
@@ -66,6 +67,7 @@ export default function App() {
   const [eventEditor, setEventEditor] = useState({ open: false, event: null })
   const [countdownEditor, setCountdownEditor] = useState({ open: false, countdown: null })
   const [journalOpen, setJournalOpen] = useState(false)
+  const [timelineOpen, setTimelineOpen] = useState(false)
   const [settingsState, setSettingsState] = useState({ open: false, section: '' })
   const [toasts, setToasts] = useState([])
   const [installEvent, setInstallEvent] = useState(null)
@@ -128,6 +130,7 @@ export default function App() {
   }
 
   /* ---------- schedule (timeline blocks) ---------- */
+  const closeTimeline = useCallback(() => setTimelineOpen(false), [])
   const toggleBlock = (id) => setBlocks((bs) => bs.map((b) => (b.id === id ? { ...b, done: !b.done } : b)))
   const openNewBlock = (start) => setBlockEditor({ open: true, block: { id: '', title: '', start, dur: 30, type: 'work', done: false } })
   const closeBlockEditor = useCallback(() => setBlockEditor((e) => ({ ...e, open: false })), [])
@@ -351,6 +354,7 @@ export default function App() {
                 onEdit={(block) => setBlockEditor({ open: true, block })}
                 onToggleEvent={toggleTimelineEvent}
                 onEditEvent={(event) => setEventEditor({ open: true, event })}
+                onOpenTimeline={() => setTimelineOpen(true)}
                 delay={0.12}
               />
             </div>
@@ -382,6 +386,20 @@ export default function App() {
 
       <Toasts toasts={toasts} />
 
+      <TimelineSheet
+        open={timelineOpen}
+        onClose={closeTimeline}
+        now={now}
+        today={today}
+        blocks={blocks}
+        events={timelineEvents}
+        timelineCalendar={selectedTimelineCalendar}
+        onToggle={toggleBlock}
+        onAdd={selectedTimelineCalendar ? openNewTimelineEvent : openNewBlock}
+        onEdit={(block) => setBlockEditor({ open: true, block })}
+        onToggleEvent={toggleTimelineEvent}
+        onEditEvent={(event) => setEventEditor({ open: true, event })}
+      />
       <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
       <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={writableCalendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />
       <CountdownEditor open={countdownEditor.open} countdown={countdownEditor.countdown} events={events} now={now} onClose={closeCountdownEditor} onSave={saveCountdown} onDelete={deleteCountdown} />
