@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { dayToneFor } from '../lib/dayTone'
 import { monthGrid } from '../lib/events'
 import { fmtDateCz, fmtDayMonth, fmtMonthYear, parseKey } from '../lib/time'
 
@@ -40,6 +41,8 @@ export default function DayPicker({ viewedDate, today, isToday, onPickDay, onTod
   const grid = useMemo(() => monthGrid(month.getFullYear(), month.getMonth()), [month])
   const goMonth = (delta) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1))
   const label = isToday ? 'Today' : fmtDayMonth(parseKey(viewedDate))
+  const tone = dayToneFor(viewedDate, today)
+  const pickerTone = tone?.picker ?? 'border-white/10 bg-zinc-900/80 text-zinc-300 hover:bg-white/10 md:bg-white/[0.05]'
 
   return (
     <div ref={rootRef} className="relative">
@@ -49,7 +52,7 @@ export default function DayPicker({ viewedDate, today, isToday, onPickDay, onTod
         aria-label={`Pick a day: ${isToday ? 'Today' : fmtDateCz(parseKey(viewedDate))}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="inline-flex h-11 items-center gap-2 rounded-full border border-white/10 bg-zinc-900/80 px-3 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/10 md:bg-white/[0.05] md:px-3.5 md:backdrop-blur-xl"
+        className={`inline-flex h-11 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors md:px-3.5 md:backdrop-blur-xl ${pickerTone}`}
       >
         <CalendarDays size={16} />
         <span className="hidden tabular-nums sm:inline">{label}</span>
@@ -90,7 +93,7 @@ export default function DayPicker({ viewedDate, today, isToday, onPickDay, onTod
                   aria-pressed={isViewed}
                   className="group relative mx-auto flex h-9 w-full max-w-[2.5rem] items-center justify-center rounded-xl"
                 >
-                  {isViewed && <span className="absolute inset-0.5 rounded-xl bg-accent/20 ring-1 ring-accent/40" />}
+                  {isViewed && <span className={`absolute inset-0.5 rounded-xl ${tone?.cell ?? 'bg-accent/20 ring-1 ring-accent/40'}`} />}
                   <span className={`relative text-[13px] tabular-nums transition-colors ${isTodayCell ? 'font-semibold text-accent' : cell.inMonth ? 'text-zinc-200 group-hover:text-white' : 'text-zinc-700'}`}>{cell.date.getDate()}</span>
                   {isTodayCell && !isViewed && <span className="absolute inset-0.5 rounded-xl ring-1 ring-accent/30" />}
                 </button>

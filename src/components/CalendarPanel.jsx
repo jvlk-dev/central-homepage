@@ -36,9 +36,10 @@ function EventCard({ event, calendar, dateLabel, onClick }) {
 }
 
 /** Month calendar with calendar tabs and a day agenda. Fills the same fixed height as the timeline. */
-export default function CalendarPanel({ now, today, viewedDate, events, calendars, syncError, onAdd, onEdit, onChangeDate, onToday, delay }) {
+export default function CalendarPanel({ now, today, viewedDate, events, calendars, syncError, onAdd, onEdit, onChangeDate, onToday, tone, delay }) {
   const todayKey = today ?? dateKey(now)
   const selected = viewedDate ?? todayKey
+  const isToday = selected === todayKey
   const [month, setMonth] = useState(() => {
     const d = parseKey(selected)
     return new Date(d.getFullYear(), d.getMonth(), 1)
@@ -62,7 +63,10 @@ export default function CalendarPanel({ now, today, viewedDate, events, calendar
   }, [grid, events, calendars, tab])
 
   const dayEvents = eventsOn(events, selected, tab)
-  const coming = useMemo(() => upcoming(events, addDays(parseKey(selected), 1), 45, tab).slice(0, 8), [events, selected, tab])
+  const coming = useMemo(
+    () => (isToday ? upcoming(events, addDays(parseKey(selected), 1), 45, tab).slice(0, 8) : []),
+    [events, selected, tab, isToday],
+  )
 
   const goMonth = (delta) => {
     const next = new Date(month.getFullYear(), month.getMonth() + delta, 1)
@@ -79,7 +83,7 @@ export default function CalendarPanel({ now, today, viewedDate, events, calendar
   const navBtn = 'grid h-8 w-8 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/10 hover:text-zinc-100'
 
   return (
-    <Card delay={delay} className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT}`} hover={false}>
+    <Card delay={delay} className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT} ${tone?.card ?? ''}`} hover={false}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="grid h-8 w-8 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.04] text-zinc-300">
@@ -139,7 +143,7 @@ export default function CalendarPanel({ now, today, viewedDate, events, calendar
           const marks = dots[cell.key]
           return (
             <button key={cell.key} onClick={() => pick(cell)} aria-label={fmtDateCz(cell.date)} aria-pressed={isSel} className="group relative mx-auto flex h-10 w-full max-w-[3.25rem] flex-col items-center justify-center rounded-xl">
-              {isSel && <motion.span layoutId="cal-sel" className="absolute inset-0.5 rounded-xl bg-accent/20 ring-1 ring-accent/40" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+              {isSel && <motion.span layoutId="cal-sel" className={`absolute inset-0.5 rounded-xl ${tone?.cell ?? 'bg-accent/20 ring-1 ring-accent/40'}`} transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
               <span className={`relative text-[13px] tabular-nums transition-colors ${isToday ? 'font-semibold text-accent' : cell.inMonth ? 'text-zinc-200 group-hover:text-white' : 'text-zinc-700'}`}>{cell.date.getDate()}</span>
               <span className="relative mt-0.5 flex h-1 items-center gap-[3px]">
                 {marks.slice(0, 3).map((c, i) => (

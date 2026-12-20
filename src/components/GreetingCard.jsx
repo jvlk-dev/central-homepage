@@ -19,7 +19,7 @@ const SUBTITLE = {
 const MOODS = { 1: 'Drained', 2: 'Low', 3: 'Okay', 4: 'Good', 5: 'Great' }
 
 /** Full-width hero: greeting, daylight + weather, audio briefing, next-up banner and day highlights for the viewed day. */
-export default function GreetingCard({ now, viewedDate, today, period, blocks, events, calendars, todos, briefingItems, location, weather, briefingPrefs, journalEntry, onOpenJournal, onToggleTodo, onAddTodo, onClearDone, notify }) {
+export default function GreetingCard({ now, viewedDate, today, period, blocks, events, calendars, todos, briefingItems, location, weather, briefingPrefs, journalEntry, onOpenJournal, onToggleTodo, onAddTodo, onClearDone, notify, tone }) {
   const todayKey = today || dateKey(now)
   const viewKey = viewedDate || todayKey
   const relation = dayRelation(viewKey, todayKey)
@@ -42,7 +42,7 @@ export default function GreetingCard({ now, viewedDate, today, period, blocks, e
   const subtitle = isToday ? SUBTITLE[period] : isPast ? 'Looking back at this day.' : 'Looking ahead to this day.'
 
   return (
-    <Card className="relative overflow-hidden p-5 md:p-8" hover={false}>
+    <Card className={`relative overflow-hidden p-5 md:p-8 ${tone?.card ?? ''}`} hover={false}>
       <div className="pointer-events-none absolute -right-28 -top-28 h-80 w-80 rounded-full bg-accent/10 blur-3xl" />
 
       <div className="relative grid gap-6 lg:grid-cols-12 lg:gap-8">

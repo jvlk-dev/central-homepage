@@ -54,12 +54,12 @@ function DismissButton({ title, onClick }) {
 const askPrompt = (n) => `Summarise this and tell me what matters: ${n.title}. ${n.summary}${n.url ? ` (${n.url})` : ''}`.trim()
 
 /** News cards pushed to the briefing API (n8n, RSS). Read-only for historical days. */
-export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onClear, onSetup, briefingNewsOn, readOnly = false, delay }) {
+export default function NewsCard({ items, onAskAI, onToggleTts, onDismiss, onClear, onSetup, briefingNewsOn, readOnly = false, tone, delay }) {
   const [openId, setOpenId] = useState(null)
   const included = items.filter((n) => n.include_in_tts).length
 
   return (
-    <Card delay={delay} className="p-5 md:p-6" hover={false}>
+    <Card delay={delay} className={`p-5 md:p-6 ${tone?.card ?? ''}`} hover={false}>
       <CardHeader
         icon={Newspaper}
         title="Briefing feed"

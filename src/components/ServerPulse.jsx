@@ -7,11 +7,11 @@ import { fmtAgo } from '../lib/time'
  * Server notices pushed to the briefing API (Gitea maintenance alerts, n8n workflows, ...).
  * The card is calm when there are none and lists them, newest first, when there are. Read-only for historical days.
  */
-export default function ServerPulse({ notices, onDismiss, onClear, readOnly = false, delay }) {
+export default function ServerPulse({ notices, onDismiss, onClear, readOnly = false, tone, delay }) {
   const quiet = notices.length === 0
 
   return (
-    <Card delay={delay} className="p-5 md:p-6" hover={false}>
+    <Card delay={delay} className={`p-5 md:p-6 ${tone?.card ?? ''}`} hover={false}>
       <div className="mb-4 flex items-center justify-between">
         <p className="eyebrow">Server pulse</p>
         <div className="flex items-center gap-3">

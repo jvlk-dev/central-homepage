@@ -1,4 +1,5 @@
 import { ArrowLeft, CalendarClock } from 'lucide-react'
+import { dayTone } from '../lib/dayTone'
 import { dayRelation, fmtDateCz, parseKey } from '../lib/time'
 
 /** Shown when the viewed day is not today: direction, date, relative day count and a one-click return to today. */
@@ -9,10 +10,10 @@ export default function DayBanner({ viewedDate, today, onToday }) {
   const isPast = relation.direction < 0
   const count = Math.abs(relation.days)
   const relative = isPast ? `${count} ${count === 1 ? 'day' : 'days'} ago` : `+${count} ${count === 1 ? 'day' : 'days'}`
-  const tone = isPast ? 'border-amber-500/30 bg-amber-500/[0.07] text-amber-100' : 'border-accent/30 bg-accent/[0.08] text-indigo-100'
+  const tone = dayTone(relation)
 
   return (
-    <div role="status" aria-live="polite" className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 md:mb-5 ${tone}`}>
+    <div role="status" aria-live="polite" className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 px-4 py-2.5 md:mb-5 ${tone.banner}`}>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
         <span className="inline-flex items-center gap-1.5 font-medium">
           <CalendarClock size={14} />

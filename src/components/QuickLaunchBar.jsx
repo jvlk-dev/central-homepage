@@ -6,14 +6,14 @@ const FALLBACK = '#d4d7e0'
 const tint = (c, pct) => `color-mix(in srgb, ${c} ${pct}%, transparent)`
 
 /** Horizontal, scrollable launcher rendered entirely from the `apps` state. */
-export default function QuickLaunchBar({ apps, onOpen, onManage }) {
+export default function QuickLaunchBar({ apps, onOpen, onManage, tone }) {
   return (
     <motion.nav
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
       aria-label="Quick launch"
-      className="glass !rounded-[28px] p-2.5 md:p-3"
+      className={`glass !rounded-[28px] p-2.5 md:p-3 ${tone?.card ?? ''}`}
     >
       <ul className="no-scrollbar flex snap-x snap-mandatory items-stretch gap-1.5 overflow-x-auto overscroll-x-contain scroll-px-2 md:gap-2">
         {apps.map((app) => {

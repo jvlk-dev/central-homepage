@@ -26,6 +26,7 @@ import { useWeather } from './hooks/useWeather'
 import { useWeatherHistory } from './hooks/useWeatherHistory'
 import { remove, upsert } from './lib/collections'
 import { ApiError, calendarApi, timelineApi } from './lib/api'
+import { dayTone } from './lib/dayTone'
 import { isRemoteCalendar, toCreatePayload } from './lib/remoteEvents'
 import { hydrateSettings } from './lib/settings'
 import { isUnfinishedTask, normalizeCalendarId } from './lib/timeline'
@@ -42,6 +43,7 @@ export default function App() {
   const activeDate = viewedDate ?? today
   const relation = dayRelation(activeDate, today)
   const isToday = relation.direction === 0
+  const tone = dayTone(relation)
 
   const data = useCentralData(activeDate)
   const [settings, setSettings] = data.settings
@@ -382,9 +384,10 @@ export default function App() {
         <DayBanner viewedDate={activeDate} today={today} onToday={goToToday} />
 
         <div className="space-y-4 md:space-y-5">
-          <QuickLaunchBar apps={apps} onOpen={openApp} onManage={() => openSettings('settings-apps')} />
+          <QuickLaunchBar apps={apps} onOpen={openApp} onManage={() => openSettings('settings-apps')} tone={tone} />
 
           <GreetingCard
+            tone={tone}
             now={now}
             viewedDate={activeDate}
             today={today}
@@ -421,6 +424,7 @@ export default function App() {
                 onEditEvent={(event) => setEventEditor({ open: true, event })}
                 onNavigate={goToDate}
                 onOpenTimeline={() => setTimelineOpen(true)}
+                tone={tone}
                 delay={0.12}
               />
             </div>
@@ -437,6 +441,7 @@ export default function App() {
                   onEdit={(event) => setEventEditor({ open: true, event })}
                   onChangeDate={goToDate}
                   onToday={goToToday}
+                  tone={tone}
                   delay={0.16}
                 />
               </div>
@@ -449,12 +454,12 @@ export default function App() {
             <div className="grid gap-4 md:gap-5 lg:grid-cols-12">
               {widgets.news && (
                 <div className={widgets.serverPulse ? 'lg:col-span-8' : 'lg:col-span-12'}>
-                  <NewsCard items={newsItems} onAskAI={askAI} onToggleTts={briefing.setIncluded} onDismiss={briefing.dismiss} onClear={() => briefing.clear('news')} onSetup={() => openSettings('settings-briefing-feed')} briefingNewsOn={settings.briefing.news} readOnly={!isToday} delay={0.24} />
+                  <NewsCard items={newsItems} onAskAI={askAI} onToggleTts={briefing.setIncluded} onDismiss={briefing.dismiss} onClear={() => briefing.clear('news')} onSetup={() => openSettings('settings-briefing-feed')} briefingNewsOn={settings.briefing.news} readOnly={!isToday} tone={tone} delay={0.24} />
                 </div>
               )}
               {widgets.serverPulse && (
                 <div className={`lg:self-start ${widgets.news ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
-                  <ServerPulse notices={serverNotices} onDismiss={briefing.dismiss} onClear={() => briefing.clear('server')} readOnly={!isToday} delay={0.28} />
+                  <ServerPulse notices={serverNotices} onDismiss={briefing.dismiss} onClear={() => briefing.clear('server')} readOnly={!isToday} tone={tone} delay={0.28} />
                 </div>
               )}
             </div>
@@ -463,12 +468,6 @@ export default function App() {
       </main>
 
       <DayNavigator viewedDate={activeDate} onNavigate={navigateDay} />
-      {!isToday && (
-        <div
-          aria-hidden
-          className={`pointer-events-none fixed inset-0 z-40 border-2 ${relation.direction < 0 ? 'border-amber-400/25' : 'border-accent/30'}`}
-        />
-      )}
 
       <Toasts toasts={toasts} />
 
@@ -487,6 +486,7 @@ export default function App() {
         onToggleEvent={toggleTimelineEvent}
         onEditEvent={(event) => setEventEditor({ open: true, event })}
         onNavigate={goToDate}
+        tone={tone}
       />
       <BlockEditor open={blockEditor.open} block={blockEditor.block} onClose={closeBlockEditor} onSave={saveBlock} onDelete={deleteBlock} />
       <EventEditor open={eventEditor.open} event={eventEditor.event} calendars={writableCalendars} onClose={closeEventEditor} onSave={saveEvent} onDelete={deleteEvent} />

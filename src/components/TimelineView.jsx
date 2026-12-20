@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Dumbbell, Maximize2, Plus } from 'lucide-react'
 import CheckCircle from './CheckCircle'
 import { BLOCK_TYPES } from '../data/options'
+import { dayToneFromDays } from '../lib/dayTone'
 import { DAY_END, DAY_START, addDays, dateKey, fmtDateCz, fmtTime, minutesOf, parseKey } from '../lib/time'
 
 export const SLOT = 30 // minutes per row
@@ -149,6 +150,7 @@ const TimelineView = forwardRef(function TimelineView(
   const nowMin = minutesOf(now)
   const daysFromToday = Math.round((parseKey(viewDate) - parseKey(todayKey)) / DAY_MS)
   const isToday = daysFromToday === 0
+  const tone = dayToneFromDays(daysFromToday)
   const timelineMode = !!timelineCalendar
 
   const prevKey = dateKey(addDays(parseKey(viewDate), -1))
@@ -255,7 +257,7 @@ const TimelineView = forwardRef(function TimelineView(
   }, [viewDate, applyScrollIntent])
 
   const rollDay = (delta) => {
-    if (rollLock.current) return
+    if (!isToday || rollLock.current) return
     rollLock.current = true
     setTimeout(() => { rollLock.current = false }, 420)
     setDirection(delta)
@@ -287,7 +289,7 @@ const TimelineView = forwardRef(function TimelineView(
       const atTop = active.scrollTop <= 1
       const atBottom = active.scrollTop + active.clientHeight >= active.scrollHeight - 1
       if ((atTop && delta < 0) || (atBottom && delta > 0)) {
-        if (!rollLock.current) rollDay(delta > 0 ? 1 : -1)
+        if (isToday && !rollLock.current) rollDay(delta > 0 ? 1 : -1)
         return
       }
       active.scrollTop += delta
@@ -312,11 +314,11 @@ const TimelineView = forwardRef(function TimelineView(
       const atTop = el.scrollTop <= 1
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
       if ((atBottom && scrollDelta > 0) || (atTop && scrollDelta < 0)) e.preventDefault()
-      if (overDown >= ROLL_THRESHOLD) {
+      if (isToday && overDown >= ROLL_THRESHOLD) {
         touch.consumed = true
         e.preventDefault()
         rollDay(1)
-      } else if (overUp >= ROLL_THRESHOLD) {
+      } else if (isToday && overUp >= ROLL_THRESHOLD) {
         touch.consumed = true
         e.preventDefault()
         rollDay(-1)
@@ -336,14 +338,7 @@ const TimelineView = forwardRef(function TimelineView(
       el.removeEventListener('touchend', clearTouch)
       el.removeEventListener('touchcancel', clearTouch)
     }
-  }, [viewDate, isFull, onNavigate])
-
-  const jumpToToday = () => {
-    if (isToday) return
-    setDirection(daysFromToday < 0 ? 1 : -1)
-    scrollIntent.current = 'now-smooth'
-    onNavigate?.(todayKey)
-  }
+  }, [viewDate, isFull, onNavigate, isToday])
 
   const nextFree = useCallback(
     () => Math.min(DAY_END - SLOT, Math.max(DAY_START, Math.ceil(nowMin / SLOT) * SLOT)),
@@ -446,16 +441,16 @@ const TimelineView = forwardRef(function TimelineView(
       exit="exit"
       transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
       ref={setScroller}
-      className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2"
+      className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain px-2 ${tone?.panel ?? ''}`}
     >
-      <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />
+      {isToday && <RollBanner delta={-1} align="top" label={`↑ Roll into ${fmtDateCz(parseKey(prevKey))}`} onRoll={() => rollDay(-1)} />}
 
       <div className="relative w-full min-w-0" style={{ height: SLOTS.length * SLOT_H }}>
         {renderRows(SLOTS)}
         {renderBlockLayer(laidOut, DAY_START, SLOTS.length * SLOT_H, isToday && nowMin >= DAY_START && nowMin < DAY_END)}
       </div>
 
-      <RollBanner delta={1} align="bottom" label={`↓ Roll into ${fmtDateCz(parseKey(nextKey))}`} onRoll={() => rollDay(1)} />
+      {isToday && <RollBanner delta={1} align="bottom" label={`↓ Roll into ${fmtDateCz(parseKey(nextKey))}`} onRoll={() => rollDay(1)} />}
     </motion.div>
   )
 
@@ -498,34 +493,15 @@ const TimelineView = forwardRef(function TimelineView(
       )}
 
       {isFull ? (
-        <>
-          <div ref={scrollFrame} className="relative -mx-2 min-h-0 flex-1 overflow-hidden rounded-2xl">
-            <AnimatePresence initial={false} custom={direction}>{dayPanel}</AnimatePresence>
-          </div>
-
-          {!isToday && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center px-4">
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, y: 10, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 10, scale: 0.96 }}
-                transition={{ duration: 0.2 }}
-                onClick={jumpToToday}
-                className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-zinc-950/90 px-4 py-2 text-xs font-medium text-amber-100 shadow-[0_0_15px_rgba(245,158,11,0.15)] transition-colors hover:bg-amber-500/15"
-              >
-                <span aria-hidden>⚡</span>
-                Jump to Today
-              </motion.button>
-            </div>
-          )}
-        </>
+        <div ref={scrollFrame} className="relative -mx-2 min-h-0 flex-1 overflow-hidden rounded-2xl">
+          <AnimatePresence initial={false} custom={direction}>{dayPanel}</AnimatePresence>
+        </div>
       ) : (
         <>
           <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-500">{previewHeading}</p>
 
           {previewSlots.length > 0 ? (
-            <div className="relative -mx-2 overflow-hidden rounded-2xl px-2">
+            <div className={`relative -mx-2 overflow-hidden rounded-2xl px-2 ${tone?.panel ?? ''}`}>
               <div className="relative w-full min-w-0" style={{ height: windowHeight }}>
                 {renderRows(previewSlots)}
                 {renderBlockLayer(previewLayout, windowStart, windowHeight, isToday && nowMin >= windowStart && nowMin < windowEnd)}

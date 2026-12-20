@@ -21,6 +21,7 @@ export default function Schedule({
   onEditEvent,
   onNavigate,
   onOpenTimeline,
+  tone,
   delay,
 }) {
   const desktop = useMediaQuery('(min-width: 1024px)')
@@ -37,9 +38,7 @@ export default function Schedule({
   return (
     <Card
       delay={delay}
-      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT} ${
-        !isToday ? 'border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' : ''
-      }`}
+      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden p-5 md:p-6 ${ROW_HEIGHT} ${tone?.card ?? ''}`}
       hover={false}
     >
       <CardHeader
@@ -48,7 +47,7 @@ export default function Schedule({
           <span className="flex flex-wrap items-center gap-2">
             <span>{isToday ? 'Today’s timeline' : 'Timeline'}</span>
             {dayBadge && (
-              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium tabular-nums text-amber-200">
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums ${tone?.badge ?? 'border-white/[0.08] bg-white/[0.04] text-zinc-400'}`}>
                 {dayBadge}
               </span>
             )}
